@@ -20,7 +20,8 @@ there is one, and the kernel's `ideapad_acpi`. It never wakes the RTX just to re
 Overclocking and power limits are left out on purpose: `legion-system` manages those.
 
 **On the V14 G5 IRL**, which has no Legion driver or RTX, the power mode comes from the kernel's `platform_profile`, and
-only the settings its drivers offer are shown. Other Lenovo laptops work the same way.
+only the settings its drivers offer are shown. Changing the mode also sets KDE's power profile to match (on the Legion,
+`legion-system` does that). Other Lenovo laptops work the same way.
 
 Called Legion Control before 0.2.0.
 

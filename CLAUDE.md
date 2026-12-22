@@ -21,6 +21,8 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   caps, fan boost and power-profiles-daemon per mode. `legion-fn` owns the Fn keys' on-screen display.
 - Full-speed fans: KWCN firmware answers EBUSY outside Custom mode. `/run/laptop-control/fan-full` tells
   `legion-system` to leave the fans alone.
+- Not a Legion: `sync_kde()` sets power-profiles-daemon after a mode change, because it didn't follow
+  `platform_profile` by itself on the V14 (seen 2026-12-22 with 0.2.0).
 - `winkey` is 1 while the key works; `gsync` is 1 for hybrid. The kernel's `platform_profile` never accepts
   `custom`, the driver's `powermode` (255) does.
 - `igpumode` (disconnecting the RTX while running) is left out: `legion-system` wakes a missing card at boot, and
@@ -31,4 +33,6 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 
 ## Not yet tested on the real laptops
 
-Everything: 0.2.0 was only run against the simulated laptop in `tests/`.
+Legion: everything. V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work
+from the terminal; it offers `conservation_mode`, `fn_lock`, `usb_charging`. Still open there: the app, the widget, and
+0.2.1's KDE power profile sync.

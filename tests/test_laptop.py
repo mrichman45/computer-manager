@@ -172,6 +172,40 @@ class OtherLenovo(Base):
         self.assertEqual(get(f"{IDEAPAD}/conservation_mode"), "0")
 
 
+class KdePowerProfile(Base):
+    """power-profiles-daemon follows the mode on other laptops; on a Legion that's legion-system's job."""
+    def setUp(self):
+        super().setUp()
+        self.log = f"{TMP}/ppctl.log"
+        self.old, hw.PPCTL = hw.PPCTL, f"{TMP}/powerprofilesctl"
+        put(hw.PPCTL, f'#!/bin/sh\necho "$@" >> {self.log}')
+        os.chmod(hw.PPCTL, 0o755)
+
+    def tearDown(self):
+        hw.PPCTL = self.old
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(self.log)
+        super().tearDown()
+
+    def test_v14(self):
+        shutil.rmtree(LEGION)
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        for m in ("quiet", "performance", "balanced"):
+            self.ok("mode", m)
+        self.assertEqual(get(self.log).split("\n"), ["set power-saver", "set performance", "set balanced"])
+
+    def test_v14_mode_still_changes_if_kde_cant_follow(self):
+        shutil.rmtree(LEGION)
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        put(hw.PPCTL, "#!/bin/sh\necho no daemon >&2; exit 1")
+        self.ok("mode", "performance")
+        self.assertEqual(get(f"{SYS}/firmware/acpi/platform_profile"), "performance")
+
+    def test_legion_is_left_to_legion_system(self):
+        self.ok("mode", "performance")
+        self.assertFalse(os.path.exists(self.log))
+
+
 class Fans(Base):
     def test_full_speed_goes_to_custom_and_back(self):
         self.ok("fan_full", True)
@@ -289,6 +323,17 @@ class Socket(Base):
         finally:
             daemon.signal.signal, daemon.signal.set_wakeup_fd = real_signal, real_fd
         self.assertEqual(cli.ask({"cmd": "status"})["service"], "not running")
+
+
+class Check(Base):
+    def test_no_rtx_talk_without_one(self):
+        shutil.rmtree(LEGION); shutil.rmtree(GPU)
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.check(), 0)
+        self.assertNotIn("RTX", out.getvalue())
+        self.assertIn("conservation_mode", out.getvalue())
 
 
 class RemoveVantage(Base):

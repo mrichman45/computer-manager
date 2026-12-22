@@ -13,7 +13,8 @@
         touchpad       touchpad
         usb_charging   charge devices over USB while the laptop is off
   laptopctl graphics hybrid|discrete                    after the next restart
-  laptopctl check                                       prove that reading never wakes the RTX, value by value
+  laptopctl check                                       list the drivers' values; on a Legion, prove that reading
+                                                        them never wakes the RTX
   sudo laptopctl remove-vantage [--dry-run]             remove the hand-installed Lenovo Vantage (keeps a backup)
   laptopctl version
 """
@@ -134,7 +135,10 @@ def check(pause=1.0):
     import hw
     lap = hw.Laptop()
     first = lap.rtx()
-    print(f"RTX before: {first}")
+    if first:
+        print(f"RTX before: {first}")
+    else:
+        pause = 0                                   # no such card in this laptop: only list the values
     if first == "active":
         print("It's already awake, so this can't show a read waking it. The values are still listed.\n"
               "For the real test, unplug the charger, close games, wait until it sleeps and run this again.\n")
@@ -158,7 +162,7 @@ def check(pause=1.0):
     if woke:
         print(f"\n{len(woke)} read(s) woke the RTX (or something else did at that moment; run it again to be sure).")
         return 1
-    if first != "active":
+    if first and first != "active":
         print("\nNo read woke the RTX.")
     return 0
 

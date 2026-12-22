@@ -4,13 +4,15 @@ Everything goes by which files exist, so other Lenovo laptops (such as the V14 G
 Rule: never wake the RTX to read something. Every read goes through rd(), which refuses anything of the graphics
 card's except the three values the kernel answers from its own memory (RTX_SAFE), and anything NVIDIA. The write-only
 notify_dgpu file, which does wake the card, is never used."""
-import glob, os, time
+import glob, os, subprocess, time
 
 SYS = os.environ.get("LAPTOP_CONTROL_SYS", "/sys")
 RTX_SAFE = ("vendor", "class", "power/runtime_status")
 
 MODES = {1: "quiet", 2: "balanced", 3: "performance", 255: "custom", 224: "extreme"}
 MODE_NUM = {v: k for k, v in MODES.items()}
+PPCTL = "/usr/bin/powerprofilesctl"          # power-profiles-daemon, what KDE's power slider uses
+PPD = {"quiet": "power-saver", "balanced": "balanced", "performance": "performance"}
 SETTABLE_MODES = ("quiet", "balanced", "performance", "custom")
 PROFILES = {"low-power": "quiet", "quiet": "quiet", "balanced": "balanced", "balanced-performance": "performance",
             "performance": "performance", "custom": "custom", "max-power": "extreme"}
@@ -161,6 +163,20 @@ class Laptop:
             offered = (rd_safe(f"{p}_choices") or "").split()
             value = next(c for c in offered if PROFILES.get(c) == mode)
         self.write_checked(p, value, mode, self.mode)
+        self.sync_kde(mode)
+
+    def sync_kde(self, mode):
+        """Tell power-profiles-daemon the same mode, for KDE's slider and the processor's own power preference. It
+        doesn't follow the file by itself. On a Legion, legion-system does this (it also looks at the charger)."""
+        if self.is_legion() or mode not in PPD or not os.path.exists(PPCTL):
+            return
+        try:
+            r = subprocess.run([PPCTL, "set", PPD[mode]], capture_output=True, text=True, timeout=5)
+            problem = r.stderr.strip() if r.returncode else ""
+        except (OSError, subprocess.TimeoutExpired) as e:
+            problem = str(e)
+        if problem:
+            print("the power mode changed, but KDE's power profile didn't:", problem, flush=True)
 
     # ---------- fans ----------
 
