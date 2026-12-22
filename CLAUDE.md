@@ -43,6 +43,13 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 0.4.0's Legion extras and `laptopctl transfer`. `rtx-hdmi-auto` exists only on the Legion (never in a repo), so transfer
 leaves `/usr/local/bin/rtx-hdmi-audio` in place while it's there.
 
-Legion: everything. V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work
-from the terminal; it offers `conservation_mode`, `fn_lock`, `usb_charging`. Still open there: the app, the widget, and
-0.2.1's KDE power profile sync, and 0.5.0's power limits (26 W in Performance, also after Balanced? do SEN1 and SEN2 exist as thermal zones?).
+Legion (0.2.0, 2026-12-22): install, service and status work, and `check` read all 17 values without waking the RTX. Open:
+changing settings (full-speed fans, overdrive, Windows key, modes), the app and the widget.
+V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work from the terminal; it
+offers `conservation_mode`, `fn_lock`, `usb_charging`. The owner approved 0.2.1's KDE power profile sync after trying it.
+Open: the app, the widget, and 0.5.0's power limits (26 W in Performance, also after Balanced? do SEN1 and SEN2 exist as
+thermal zones?).
+
+RTX lost by the NVIDIA driver on the Legion (2026-12-22, driver 620.85.02): stuck "active", `nvidia-smi` "No devices
+were found", nvidia-powerd quitting every 30 s; a full shutdown fixed it. First errors 12:33, about 10 minutes after a
+resume and before this app was installed (13:21). Cause unknown.

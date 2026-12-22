@@ -24,7 +24,11 @@ RTX_TOOL, RTX_AUTO = "/usr/local/bin/rtx-hdmi-audio", "/usr/local/bin/rtx-hdmi-a
 
 
 def run(*cmd):
-    return subprocess.run(cmd, capture_output=True, text=True)
+    """A missing command counts as a failed one: transfer must never stop halfway."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, "", str(e))
 
 
 def tool(name, arg):

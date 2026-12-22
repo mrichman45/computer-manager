@@ -213,6 +213,9 @@ class LegionExtras(Base):
         cli.ask = self.old_ask
         super().tearDown()
 
+    def test_a_missing_command_doesnt_stop_a_job_halfway(self):
+        self.assertEqual(jobs.run("/nonexistent/udevadm", "trigger").returncode, 127)
+
     def on(self, key):
         return cli.status()["switches"][key]["on"]
 
