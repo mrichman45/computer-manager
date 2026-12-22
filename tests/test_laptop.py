@@ -1,6 +1,6 @@
 """Laptop Control against a simulated laptop: a sysfs folder whose driver files behave like the 16IRX8H's (BIOS
 KWCN): full-speed fans refused outside Custom mode. The service runs for real, over its socket. No root, no laptop."""
-import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, sys, tempfile, threading, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, lzma, os, shutil, struct, sys, tempfile, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(os.path.dirname(HERE), "app")
@@ -296,29 +296,81 @@ class LegionExtras(Base):
         self.assertFalse(os.path.exists(f"{TMP}/systemctl.log"))
 
 
+def make_vault(packed=True):
+    """A table like the V14's, with invented numbers' layout but the same modes. (Lenovo's own isn't in this repo.)"""
+    num = lambda v: struct.pack("<IQ", 4, v)
+    txt = lambda t: struct.pack("<IQ", 8, len(t) + 1) + t.encode() + b"\0"
+    modes = [(1, "Stop", 6, 4, 15, 30, "odv4"), (12, "Fast i7", 26, 20, 51, 6, "odv8"), (41, "Fast i5", 25, 20, 51, 6, "odv8"),
+             (33, "Quiet", 16, 12, 29, 8, "odv9"), (39, "Normal", 18, 16, 45, 8, "odv0")]
+    apat = num(2) + b"".join(num(i) + txt(n) + txt("CPU") + num(9) + txt(k) + txt(str(v)) for i, n, hi, lo, p2, tcc, tab in modes
+                             for k, v in (("PSVT", tab.upper()), ("PL1MAX", hi * 1000), ("PL1MIN", lo * 1000),
+                                          ("PL2PowerLimit", p2 * 1000), ("TccOffset", tcc)))
+    def rule(target, *conds):
+        conds = [*conds, (1, 1)]                         # ends with a filler, as the real one does
+        out = num(target) + num(len(conds))
+        for n, (kind, want) in enumerate(conds):
+            out += num(kind) + txt("X") + num(14) + num(1) + (num(want) if kind != 1 else txt("1")) + (num(1) if n < len(conds) - 1 else b"")
+        return out
+    apct = num(2) + rule(1, (23, 1)) + rule(12, (4098, 1), (4105, 6)) + rule(41, (4098, 1), (4105, 4)) + rule(33, (4099, 1)) + rule(39, (19, 1))
+    trip = lambda sen, kelvin: txt("CPU") + txt("\\\\X." + sen) + num(1) + num(100) + num(kelvin) + num(9) + num(65536) + txt("MAX") + num(1000) + num(10) + num(20) + num(0)
+    e = {"/features/x": b"\0" * 4, "/shared/export/apat": apat, "/shared/export/apct": apct}
+    e.update({f"/shared/tables/psvt/{t}": num(2) + trip("SEN1", 3632) + trip("SEN2", 3162) for t in ("odv0", "odv4", "odv8", "odv9")})
+    body = b"KEYS" + b"".join(struct.pack("<HII", 0xA0D8, 1, len(k) + 1) + k.encode() + b"\0" + struct.pack("<II", 7, len(v)) + v for k, v in e.items())
+    head = lambda flags: struct.pack("<HHII", 0x1FE5, 148, 2 << 24, flags) + b"\0" * 136
+    plain = head(0) + body
+    return head(0x40000000) + lzma.compress(plain, format=lzma.FORMAT_ALONE) if packed else plain
+
+
 class PowerLimits(Base):
-    """V14 G5: thermald applies Lenovo's limits, and the kernel can lose the CPU type they need."""
+    """V14 G5: Lenovo's table from the BIOS, applied by the service itself."""
     def setUp(self):
         super().setUp()
         shutil.rmtree(LEGION); shutil.rmtree(GPU)
-        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
-        put(f"{SYS}/class/dmi/id/product_name", "83HD")
-        self.flag = f"{SYS}/bus/platform/devices/INTC10A0:00/odvp15"
-        put(self.flag, 6)
-        put(f"{SYS}/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", 26000000)
-        self.cg, self.log = f"{SYS}/fs/cgroup/system.slice/thermald.service", f"{TMP}/systemctl.log"
-        self.old = hw.THERMALD, hw.SYSTEMCTL
-        hw.THERMALD, hw.SYSTEMCTL = f"{TMP}/thermald.service", f"{TMP}/systemctl"
-        put(hw.THERMALD, "")
-        put(hw.SYSTEMCTL, f'#!/bin/sh\necho "$@" >> {self.log}\n[ $1 = enable ] && mkdir -p {self.cg} || rmdir {self.cg}')
-        os.chmod(hw.SYSTEMCTL, 0o755)
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL"); put(f"{SYS}/class/dmi/id/product_name", "83HD")
+        self.dev = f"{SYS}/bus/platform/devices/INTC10A0:00"
+        for n in range(23):
+            put(f"{self.dev}/odvp{n}", int(n == 0))
+        self.vault(make_vault())
+        self.rapl = f"{SYS}/class/powercap/intel-rapl-mmio:0"
+        for n, name, w in ((0, "long_term", 18), (1, "short_term", 40)):
+            put(f"{self.rapl}/constraint_{n}_name", name); put(f"{self.rapl}/constraint_{n}_power_limit_uw", w * 1000000)
+        self.tcc = f"{SYS}/class/thermal/cooling_device3/cur_state"
+        put(f"{SYS}/class/thermal/cooling_device3/type", "TCC Offset"); put(self.tcc, 3)
+        for n, t in ((1, 50000), (2, 35000)):
+            put(f"{SYS}/class/thermal/thermal_zone{n}/type", f"SEN{n}"); put(f"{SYS}/class/thermal/thermal_zone{n}/temp", t)
+        daemon.CPUINFO = f"{TMP}/cpuinfo"
+        put(daemon.CPUINFO, "model name\t: 13th Gen Intel(R) Core(TM) i7-13620H")
+        self.old, hw.THERMALD = hw.THERMALD, f"{TMP}/thermald.service"
+        put(f"{TMP}/systemctl", FAKE_SYSTEMCTL); os.chmod(f"{TMP}/systemctl", 0o755)
+        for f in ("systemctl.log", "thermald.service"):
+            if os.path.exists(f"{TMP}/{f}"):
+                os.unlink(f"{TMP}/{f}")
         self.s = daemon.Service()
+        self.s.limits_at_start()
+        self.now = 1000.0
+        if self.s.keeper:
+            self.s.keeper.clock = lambda: self.now
 
     def tearDown(self):
-        hw.THERMALD, hw.SYSTEMCTL = self.old
-        if os.path.exists(self.log):
-            os.unlink(self.log)
+        hw.THERMALD = self.old
         super().tearDown()
+
+    def vault(self, data):
+        os.makedirs(self.dev, exist_ok=True)
+        with open(f"{self.dev}/data_vault", "wb") as f:
+            f.write(data)
+
+    def mode(self, *flags):
+        for n in (4, 8, 9):
+            put(f"{self.dev}/odvp{n}", int(n in flags))
+
+    def step(self, seconds=2):
+        self.now += seconds
+        self.s.limits_step()
+        return self.limits_now()
+
+    def limits_now(self):
+        return tuple(int(get(f"{self.rapl}/constraint_{n}_power_limit_uw")) // 1000000 for n in (0, 1)) + (int(get(self.tcc)),)
 
     def lim(self):
         return self.s.status()["switches"]["power_limits"]
@@ -326,41 +378,90 @@ class PowerLimits(Base):
     def ask(self, on):
         return self.s.answer(json.dumps({"cmd": "set", "key": "power_limits", "value": on}))
 
-    def test_switch_and_first_time(self):
-        self.assertEqual(self.lim(), {"available": True, "on": False, "watts": 26, "full": True})
-        self.s.limits_first_time()
-        self.assertTrue(self.lim()["on"])
-        self.assertEqual(self.ask(False), {"ok": True})
-        self.s.limits_first_time()                   # switched off by the user: stays off
-        self.assertFalse(self.lim()["on"])
-        self.assertEqual(self.ask(True), {"ok": True})
-        self.assertEqual([l.split()[0] for l in get(self.log).splitlines()], ["enable", "disable", "enable"])
+    def test_every_mode(self):
+        self.assertEqual(self.lim(), {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""})
+        for flags, want in (((8,), (26, 51, 6)), ((), (18, 45, 8)), ((9,), (16, 29, 8)), ((8,), (26, 51, 6)), ((4, 8), (6, 15, 30))):
+            self.mode(*flags)
+            self.assertEqual(self.step(), want)      # odvp15 is 0 all along: Performance works after Balanced
 
-    def test_lost_cpu_type(self):
-        put(self.flag, 0)
-        self.assertIs(self.lim()["full"], False)
+    def test_other_processor(self):
+        self.s.limits_off()
+        put(daemon.CPUINFO, "model name\t: 13th Gen Intel(R) Core(TM) i5-13420H")
+        self.s.limits_on(); self.mode(8)
+        self.assertEqual(self.step()[0], 25)
+        self.s.limits_off(); put(daemon.CPUINFO, "model name\t: Something else")
+        self.assertFalse(self.lim()["available"])
+
+    def test_warm_laptop(self):
+        self.mode(8); self.step()
+        skin = f"{SYS}/class/thermal/thermal_zone2/temp"
+        put(skin, 44000)
+        self.assertEqual([self.step(10)[0] for _ in range(9)], [25, 24, 23, 22, 21, 20, 20, 20, 20])
+        self.assertEqual(self.step(2)[0], 20)
+        put(skin, 42000); self.assertEqual(self.step(10)[0], 20)        # not 2 degrees cooler yet
+        put(skin, 40000); self.assertEqual([self.step(10)[0] for _ in range(7)], [21, 22, 23, 24, 25, 26, 26])
+        put(skin, -5000); self.assertEqual(self.step(10)[0], 20)        # nonsense: the cautious end
+        shutil.rmtree(os.path.dirname(skin)); self.assertEqual(self.step(10)[0], 20)
+
+    def test_puts_everything_back(self):
+        self.mode(8); self.step()
+        self.assertEqual(self.ask(False), {"ok": True})
+        self.assertEqual(self.limits_now(), (18, 40, 3))
+        self.s = daemon.Service(); self.s.limits_at_start()
+        self.assertFalse(self.lim()["on"])                              # stays off after a restart
+        self.assertEqual(self.ask(True), {"ok": True})
+        self.assertEqual(self.limits_now(), (26, 51, 6))
+        crashed = daemon.Service(); crashed.limits_at_start()           # a second start after a crash
+        crashed.limits_off()
+        self.assertEqual(self.limits_now(), (18, 40, 3))
+
+    def test_firmware_changes_it_back(self):
+        put(f"{self.rapl}/constraint_0_power_limit_uw", 9000000)
+        self.assertEqual(self.step()[0], 18)
+
+    def test_thermald_goes(self):
+        self.s.limits_off()
+        put(hw.THERMALD, ""); os.makedirs(f"{SYS}/fs/cgroup/system.slice/thermald.service")
+        self.s.limits_on()
+        self.assertIn("disable --now thermald.service", get(f"{TMP}/systemctl.log"))
+
+    def test_strange_table(self):
+        import limits
+        good = make_vault(False)
+        self.assertEqual(limits.read_vault(good), limits.read_vault(make_vault()))
+        for bad in (b"", b"x" * 400, good[:900], good.replace(b"apat", b"apax"), good.replace(b"26000", b"26x00"), make_vault()[:-60]):
+            with self.assertRaises(limits.BadVault):
+                limits.read_vault(bad)
+        self.assertEqual(max(t.pl1_max for t in limits.read_vault(good.replace(b"26000", b"99000"))["targets"].values()), 35000)
+        self.s.limits_off(); before = self.limits_now()
+        self.vault(b"x" * 400)
+        self.assertFalse(self.ask(True)["ok"])
+        self.assertEqual((self.limits_now(), self.lim()["on"]), (before, False))
+        self.assertIn("vault", self.lim()["problem"])
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             cli.show(self.s.status())
-        self.assertIn("until you restart", out.getvalue())
+        self.assertIn("aren't in use", out.getvalue())
 
-    def test_not_installed(self):
-        os.unlink(hw.THERMALD)
-        self.s.limits_first_time()
-        self.assertIn("pacman -S thermald", self.ask(True)["error"])
-        self.assertFalse(os.path.exists(self.log))
-        put(hw.THERMALD, "")
-        self.s.limits_first_time()                   # tried again once it's there
-        self.assertTrue(self.lim()["on"])
+    def test_gives_up_cleanly(self):
+        self.mode(8); self.step()
+        for n in range(23):
+            os.unlink(f"{self.dev}/odvp{n}")
+        for _ in range(daemon.LIMITS_TRIES):
+            self.assertTrue(self.s.keeper)
+            self.step()
+        self.assertIsNone(self.s.keeper)
+        self.assertEqual(self.limits_now(), (18, 40, 3))
 
     def test_never_elsewhere(self):
+        self.s.limits_off()
         for version, kind in (("Legion Pro 7 16IRX8H", "82WQ"), ("Legion Pro 7 16IRX8H", "83HD"), ("Lenovo V15", "83XX")):
             put(f"{SYS}/class/dmi/id/product_version", version); put(f"{SYS}/class/dmi/id/product_name", kind)
-            s = daemon.Service()
-            s.limits_first_time()
+            s = daemon.Service(); s.limits_at_start()
+            self.assertIsNone(s.keeper)
             self.assertFalse(s.status()["switches"]["power_limits"]["available"])
             self.assertFalse(s.answer(json.dumps({"cmd": "set", "key": "power_limits", "value": True}))["ok"])
-        self.assertFalse(os.path.exists(self.log))
+        self.assertEqual(self.limits_now(), (18, 40, 3))
 
 
 class KdePowerProfile(Base):

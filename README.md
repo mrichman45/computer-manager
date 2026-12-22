@@ -23,13 +23,21 @@ Overclocking and power limits of your own are left out on purpose: on the Legion
 only the settings its drivers offer are shown. Changing the mode also sets KDE's power profile to match (on the Legion,
 `legion-system` does that). Other Lenovo laptops work the same way.
 
-**Lenovo's power limits (V14 G5 only).** A power mode there only raises a flag; Intel's thermal software has to read it
-and set the CPU's power from Lenovo's table in the BIOS. On Linux that's `thermald`. The service switches it on the first
-time it runs, and the "Lenovo's power limits" switch turns it off and on after that. Never used on the Legion. Long-term
-limits for the i7: Quiet up to 16 W, Balanced 18 W, Performance 26 W.
+**Lenovo's power limits (V14 G5 only).** A power mode there only raises a flag. On Windows, Intel's software reads it and
+sets the CPU's power from Lenovo's table in the BIOS. The service does that itself (`app/limits.py`, nothing to install),
+and switches `thermald` off if it's there, because the two would fight. It checks the mode every 2 seconds. While a
+sensor is at the table's temperature limit, it lowers the long-term limit 1 W every 10 seconds, down to the mode's
+minimum, and raises it again once the laptop is 2 °C cooler. For the i7:
 
-Known fault: `ideapad-laptop` (still so in the Linux 7.4 source) clears the CPU type in the BIOS when it switches to Balanced, and Performance
-then gets Balanced's limits until the next restart. The app shows the limit in use and says when this has happened.
+| Mode | Long-term | Short bursts |
+|---|---|---|
+| Quiet | 12 to 16 W | 29 W |
+| Balanced | 16 to 18 W | 45 W |
+| Performance | 20 to 26 W | 51 W |
+
+Switching it off, or stopping the service, puts the old limits back. The kernel's `ideapad-laptop` clears the CPU type in
+the firmware when it switches to Balanced, which cost `thermald` the Performance limits; here it doesn't matter, because
+the CPU type comes from the processor's own name.
 
 Called Legion Control before 0.2.0.
 

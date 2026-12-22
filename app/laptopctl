@@ -8,7 +8,7 @@
         charge_limit   stop charging early
         rapid_charge   rapid charging
         overdrive      display overdrive
-        power_limits   Lenovo's power limits for each mode (V14 G5: runs thermald)
+        power_limits   Lenovo's power limits for each mode (V14 G5)
         fn_lock        Fn lock
         win_lock       Windows key lock (on = the key does nothing)
         touchpad       touchpad
@@ -199,9 +199,10 @@ def show(st):
                                "on" if v["on"] else "off"))
     lim = sw["power_limits"]
     if lim["available"] and lim["watts"]:
-        print(f"{'CPU power limit':<24}{lim['watts']} W")
-    if lim["available"] and lim["full"] is False:
-        print("Performance only gets Balanced's power limits until you restart: the kernel lost the CPU type.")
+        r = lim.get("range")
+        print(f"{'CPU power limit':<24}{lim['watts']} W" + (f" ({r[0]} to {r[1]} W in this mode)" if r else ""))
+    if lim.get("problem"):
+        print(f"Lenovo's power limits aren't in use: {lim['problem']}")
     g = st["graphics"]
     if g["available"] or st["laptop"]["legion"]:
         print(f"{'Graphics mode':<24}" + ("not offered by the driver" if not g["available"] else (g["mode"] or "?")

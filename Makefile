@@ -9,6 +9,7 @@ WIDGET = $(SHARE)/plasma/plasmoids/org.laptopcontrol.widget
 install:
 	install -Dm755 app/laptopctld $(LIB)/laptopctld
 	install -Dm644 app/hw.py $(LIB)/hw.py
+	install -Dm644 app/limits.py $(LIB)/limits.py
 	install -Dm755 -t $(LIB)/legion app/legion/webcam app/legion/rtx-hdmi-audio app/legion/key-debounce app/legion/legion-fn
 	install -Dm755 app/laptop-control-job $(LIB)/laptop-control-job
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system data/legion/laptop-control-debounce.service data/legion/laptop-control-job@.service

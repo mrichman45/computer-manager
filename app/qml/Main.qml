@@ -211,7 +211,7 @@ Kirigami.ApplicationWindow {
                                 QQC2.ToolTip.text: !root.limits.available ? modelData.tip
                                                    : modelData.key === "quiet" ? "Lowest noise and speed."
                                                    : modelData.key === "performance" ? "Full speed."
-                                                   : "For everyday use. After this, Performance needs a restart to reach full power."
+                                                   : "For everyday use."
                                 QQC2.ToolTip.visible: hovered
                                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                                 onClicked: {
@@ -262,19 +262,14 @@ Kirigami.ApplicationWindow {
                             value: root.battery.percent !== null && root.battery.percent !== undefined ? root.battery.percent + "%" : "–"
                         }
                     }
-                    Kirigami.InlineMessage {
-                        objectName: "limitsLost"
-                        Layout.fillWidth: true
-                        visible: root.limits.available && root.limits.on === true && root.limits.full === false
-                        type: Kirigami.MessageType.Warning
-                        text: "Performance only gets Balanced's power limits right now. Restart the laptop to fix it. Switching to Balanced sets it off, a fault in the kernel's Lenovo driver."
-                    }
                     SwitchRow {
                         key: "power_limits"
                         visible: info.available
                         name: "Lenovo's power limits"
-                        about: info.on ? "Each mode gets the CPU power Lenovo set for it. Performance is faster, warmer and louder."
-                                       : "Off, so the modes barely change the CPU's speed."
+                        about: info.problem ? "Not in use: " + info.problem
+                               : !info.on ? "Off, so the modes barely change the CPU's speed."
+                               : info.range ? "This mode allows up to " + info.range[1] + " W, and as little as " + info.range[0] + " W when the laptop gets warm."
+                               : "Each mode gets the CPU power Lenovo set for it."
                     }
                     SwitchRow {
                         key: "fan_full"

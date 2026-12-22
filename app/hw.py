@@ -28,10 +28,9 @@ SWITCHES = {
     "usb_charging": [("ideapad", "usb_charging", False)],
 }
 
-# Laptops where a mode only raises a flag, and Intel's thermal software sets the watts from Lenovo's table in the BIOS.
-# On Linux that's thermald. The value is the CPU type the Performance limits ask for (odvp15; 6 = i7, 4 = i5, 3 = i3).
-TABLE_LIMITS = {"83HD": (6, 4, 3)}
-THERMALD = "/usr/lib/systemd/system/thermald.service"
+# Laptops where a mode only raises a flag and Lenovo's table in the BIOS has the limits; laptopctld applies it (limits.py)
+TABLE_LIMITS = ("83HD",)
+THERMALD = "/usr/lib/systemd/system/thermald.service"       # does the same job, so the two must not run together
 SYSTEMCTL = os.environ.get("LAPTOP_CONTROL_SYSTEMCTL", "/usr/bin/systemctl")
 
 # The Legion's own extras (app/legion/), moved here from stability-tester. Other laptops never get them.
@@ -278,37 +277,17 @@ class Laptop:
         if self.is_legion() and os.path.exists(p):
             os.chmod(p, 0o444)
 
-    # ---------- Lenovo's power limits (thermald) ----------
+    # ---------- Lenovo's power limits (limits.py) ----------
 
-    def limits(self):
-        """{"available", "on": thermald running, "watts": long-term CPU limit, "full": False once the CPU type is lost}.
-        The kernel's switch to Balanced (DYTC 0x1ff) clears the CPU type, and Performance then gets Balanced's limits
-        until the next restart."""
-        types = TABLE_LIMITS.get(rd_safe(f"{SYS}/class/dmi/id/product_name") or "")
-        flags = sorted(glob.glob(f"{SYS}/bus/platform/devices/INTC*/odvp15"))
-        if self.is_legion() or not types or not flags:
-            return {"available": False, "on": None, "watts": None, "full": None}
-        cpu = number(rd_safe(flags[0]))
-        watts = None
-        for zone in ("intel-rapl-mmio:0", "intel-rapl:0"):
-            uw = number(rd_safe(f"{SYS}/class/powercap/{zone}/constraint_0_power_limit_uw"))
-            if uw:
-                watts = round(uw / 1e6)
-                break
-        return {"available": True, "on": self.unit_runs("thermald.service"),
-                "watts": watts, "full": None if cpu is None else cpu in types}
+    def has_table_limits(self):
+        return not self.is_legion() and rd_safe(f"{SYS}/class/dmi/id/product_name") in TABLE_LIMITS
 
-    def set_limits(self, on, wait=5):
-        if not self.limits()["available"]:
-            raise Refused("this laptop's power modes don't work that way")
-        if on and not os.path.exists(THERMALD):
-            raise Refused("thermald isn't installed: sudo pacman -S thermald")
-        self.systemctl("enable" if on else "disable", "--now", "--no-block", "thermald.service")
-        end = time.monotonic() + wait
-        while wait and self.limits()["on"] != on:
-            if time.monotonic() > end:
-                raise Refused("thermald didn't " + ("start" if on else "stop") + ": journalctl -u thermald -b")
-            time.sleep(0.2)
+    def thermald_off(self):
+        if os.path.exists(THERMALD) and (self.unit_runs("thermald.service") or
+                                         os.path.lexists(f"{ROOT}/etc/systemd/system/multi-user.target.wants/thermald.service")):
+            self.systemctl("disable", "--now", "thermald.service")
+            return True
+        return False
 
     # ---------- fans ----------
 
@@ -419,6 +398,6 @@ class Laptop:
         for h in glob.glob(f"{SYS}/class/hwmon/hwmon*"):
             if rd_safe(f"{h}/name") == "legion_hwmon":
                 files += sorted(glob.glob(f"{h}/temp*_input") + glob.glob(f"{h}/fan*_input"))
-        if self.limits()["available"]:
-            files += sorted(glob.glob(f"{SYS}/bus/platform/devices/INTC*/odvp15"))
+        if self.has_table_limits():
+            files += sorted(glob.glob(f"{SYS}/bus/platform/devices/INTC*/odvp*"))
         return files + [f"{SYS}/firmware/acpi/platform_profile"]
