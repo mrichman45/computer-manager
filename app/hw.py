@@ -1,4 +1,5 @@
-"""Laptop Control's hardware layer: the Legion driver (PNP0C09:00) and ideapad_acpi (VPC2004:00) files in sysfs.
+"""Laptop Control's hardware layer: the Legion driver (PNP0C09:00) and ideapad_acpi (VPC2004:00) files in sysfs,
+and MSI's embedded controller through msi-ec (the full driver from github.com/BeardOverflow/msi-ec; tested against its source).
 Everything goes by which files exist, so other Lenovo laptops (such as the V14 G5 IRL, 83HD) get what their drivers offer.
 
 Rule: never wake the RTX to read something. Every read goes through rd(), which refuses anything of the graphics
@@ -12,10 +13,14 @@ RTX_SAFE = ("vendor", "class", "power/runtime_status")
 MODES = {1: "quiet", 2: "balanced", 3: "performance", 255: "custom", 224: "extreme"}
 MODE_NUM = {v: k for k, v in MODES.items()}
 PPCTL = "/usr/bin/powerprofilesctl"          # power-profiles-daemon, what KDE's power slider uses
-PPD = {"quiet": "power-saver", "balanced": "balanced", "performance": "performance"}
+PPD = {"quiet": "power-saver", "balanced": "balanced", "performance": "performance", "turbo": "performance"}
 SETTABLE_MODES = ("quiet", "balanced", "performance", "custom")
 PROFILES = {"low-power": "quiet", "quiet": "quiet", "balanced": "balanced", "balanced-performance": "performance",
             "performance": "performance", "custom": "custom", "max-power": "extreme"}
+
+# MSI: msi-ec's shift modes, and what they're called here
+SHIFT_MODES = {"eco": "quiet", "comfort": "balanced", "sport": "performance", "turbo": "turbo"}
+CHARGE_LEVELS = (60, 80)                     # MSI Center's "best for battery" and "balanced"; off = 100
 
 # key: [(driver, file, inverted)], first one that exists is used
 SWITCHES = {
@@ -102,6 +107,22 @@ class Laptop:
                 return d
         return None
 
+    def msi(self):
+        """msi-ec's folder; only there when the driver knows this laptop's firmware."""
+        d = f"{SYS}/devices/platform/msi-ec"
+        return d if os.path.isdir(d) else None
+
+    def is_msi(self):
+        return "micro-star" in (rd_safe(f"{SYS}/class/dmi/id/sys_vendor") or "").lower()
+
+    def msi_file(self, name):
+        p = f"{self.msi()}/{name}" if self.msi() else None
+        return p if p and os.path.exists(p) else None
+
+    def charge_file(self):
+        """The battery's charge limit in percent, which msi-ec adds."""
+        return next(iter(sorted(glob.glob(f"{SYS}/class/power_supply/BAT*/charge_control_end_threshold"))), None) if self.msi() else None
+
     def file(self, driver, name):
         d = self.legion() if driver == "legion" else self.ideapad()
         p = f"{d}/{name}" if d else None
@@ -118,6 +139,9 @@ class Laptop:
 
     def switch(self, key):
         """{"available", "on" (None = the driver couldn't say), "error"?}"""
+        if key == "charge_limit" and self.charge_file():
+            v = number(rd_safe(self.charge_file()))
+            return {"available": True, "on": None if v is None else 0 < v < 100, "level": v if v and v < 100 else self.charge_level()}
         p, inverted = self.switch_file(key)
         if not p:
             return {"available": False, "on": None}
@@ -140,7 +164,75 @@ class Laptop:
                 time.sleep(0.2)
         raise Refused("the laptop accepted the request but didn't change")
 
+    # ---------- MSI ----------
+
+    def set_msi(self, name, value):
+        p = self.msi_file(name)
+        if not p:
+            raise Refused("the driver on this laptop doesn't offer this")
+        self.write_checked(p, value, value, lambda: rd_safe(p))
+
+    def charge_level(self):
+        """The level to stop at when the limit is switched on: the last one that was chosen."""
+        try:
+            with open(f"{STATE}/charge-level") as f:
+                v = number(f.read())
+        except OSError:
+            v = None
+        return v if v in CHARGE_LEVELS else 80
+
+    def set_charge(self, percent):
+        p = self.charge_file()
+        if not p:
+            raise Refused("the driver on this laptop doesn't offer this")
+        self.write_checked(p, percent, percent, lambda: number(rd_safe(p)))
+
+    def set_charge_level(self, level):
+        """Also switches the limit on."""
+        if isinstance(level, bool) or level not in CHARGE_LEVELS:
+            raise Refused("the level is " + " or ".join(map(str, CHARGE_LEVELS)))
+        self.set_charge(level)
+        os.makedirs(STATE, exist_ok=True)
+        with open(f"{STATE}/charge-level", "w") as f:
+            f.write(f"{level}\n")
+
+    def kbd_backlight(self):
+        """A one-colour keyboard light: {"available", "level", "max"}. The Legion's belongs to keyboard-light."""
+        d = f"{SYS}/class/leds/msiacpi::kbd_backlight"
+        top = number(rd_safe(f"{d}/max_brightness")) if self.msi() else None
+        return {"available": bool(top), "level": number(rd_safe(f"{d}/brightness")) if top else None, "max": top or 0}
+
+    def set_kbd_backlight(self, level):
+        k = self.kbd_backlight()
+        if not k["available"]:
+            raise Refused("this laptop's keyboard has no light the driver can set")
+        if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= k["max"]:
+            raise Refused(f"the level is 0 to {k['max']}")
+        self.write_checked(f"{SYS}/class/leds/msiacpi::kbd_backlight/brightness", level, level, lambda: self.kbd_backlight()["level"])
+
+    def fn_left(self):
+        """Which of the Fn and Windows keys is the left one"""
+        p = self.msi_file("fn_key")
+        v = rd_safe(p) if p else None
+        return {"available": bool(p), "on": {"left": True, "right": False}.get(v)}
+
+    def msi_camera(self):
+        """On when Fn+F6 has it on and it isn't blocked. Blocked, Fn+F6 can't bring it back."""
+        cam, block = (rd_safe(self.msi_file(n)) if self.msi_file(n) else None for n in ("webcam", "webcam_block"))
+        if cam is None or block is None:
+            return {"available": False, "on": None}
+        return {"available": True, "on": cam == "on" and block == "off" and not os.path.exists(f"{ROOT}/var/lib/webcam-switch/off")}
+
+    def set_msi_camera(self, on):
+        if on and os.path.exists(f"{ROOT}/var/lib/webcam-switch/off"):
+            raise Refused("Checkup's Webcam Switch has it off: sudo webcam on")
+        self.set_msi("webcam_block", "off" if on else "on")
+        if on:
+            self.set_msi("webcam", "on")
+
     def set_switch(self, key, on):
+        if key == "charge_limit" and self.charge_file():
+            return self.set_charge(self.charge_level() if on else 100)
         p, inverted = self.switch_file(key)
         if not p:
             raise Refused("the driver on this laptop doesn't offer this")
@@ -153,6 +245,8 @@ class Laptop:
     # ---------- power mode ----------
 
     def mode(self):
+        if self.msi_file("shift_mode"):
+            return SHIFT_MODES.get(rd_safe(self.msi_file("shift_mode")))       # "unspecified" until one was chosen
         p = self.file("legion", "powermode")
         if p:
             m = MODES.get(number(rd_safe(p)))
@@ -161,6 +255,9 @@ class Laptop:
         return PROFILES.get(rd_safe(f"{SYS}/firmware/acpi/platform_profile") or "")
 
     def modes(self):
+        if self.msi_file("shift_mode"):
+            offered = (rd_safe(f"{self.msi()}/available_shift_modes") or "").split()
+            return [name for m, name in SHIFT_MODES.items() if m in offered]
         if self.file("legion", "powermode"):
             return list(SETTABLE_MODES)
         offered = (rd_safe(f"{SYS}/firmware/acpi/platform_profile_choices") or "").split()
@@ -171,7 +268,9 @@ class Laptop:
         if mode not in self.modes():
             raise Refused(f"this laptop doesn't offer {mode} mode")
         p = self.file("legion", "powermode")
-        if p:
+        if self.msi_file("shift_mode"):
+            p, value = self.msi_file("shift_mode"), next(m for m, name in SHIFT_MODES.items() if name == mode)
+        elif p:
             value = MODE_NUM[mode]
         else:
             p = f"{SYS}/firmware/acpi/platform_profile"
@@ -224,6 +323,8 @@ class Laptop:
             return FILTER_MS[2]
 
     def extra(self, key):
+        if key == "camera" and self.msi():
+            return self.msi_camera()
         if not self.is_legion():
             return {"available": False, "on": None}
         if key == "camera":
@@ -249,6 +350,8 @@ class Laptop:
                 raise e
 
     def set_extra(self, key, on):
+        if key == "camera" and self.msi():
+            return self.set_msi_camera(on)
         if not self.is_legion():
             raise Refused("this only works on a Legion")
         if key in LEGION_UNITS:
@@ -295,6 +398,8 @@ class Laptop:
     # ---------- fans ----------
 
     def fan_full(self):
+        if self.msi_file("cooler_boost"):
+            return {"available": True, "on": {"on": True, "off": False}.get(rd_safe(self.msi_file("cooler_boost")))}
         p = self.file("legion", "fan_fullspeed")
         if not p:
             return {"available": False, "on": None}
@@ -343,6 +448,13 @@ class Laptop:
 
     def sensors(self, rtx):
         out = {"cpu_temp": None, "gpu_temp": None, "fans": []}
+        if self.msi_file("cpu/realtime_temperature"):          # all from the embedded controller, never from the card
+            read = lambda n: number(rd_safe(self.msi_file(n))) if self.msi_file(n) else None
+            out["cpu_temp"] = read("cpu/realtime_temperature") or None
+            out["gpu_temp"] = (read("gpu/realtime_temperature") or None) if rtx == "active" else None
+            out["fans"] = [{"name": n, "rpm": v} for n, v in (("CPU fan", read("cpu/realtime_fan_speed")),
+                                                               ("GPU fan", read("gpu/realtime_fan_speed"))) if v is not None]
+            return out
         for h in glob.glob(f"{SYS}/class/hwmon/hwmon*"):
             if rd_safe(f"{h}/name") != "legion_hwmon":
                 continue
@@ -387,6 +499,9 @@ class Laptop:
 
     def model(self):
         d = f"{SYS}/class/dmi/id"
+        if self.is_msi():                                       # its product_version is only "REV:1.0"
+            return {"name": f"MSI {rd_safe(f'{d}/product_name') or ''}".strip(), "type": rd_safe(f"{d}/board_name") or "",
+                    "bios": rd_safe(f"{d}/bios_version") or "", "legion": False}
         return {"name": rd_safe(f"{d}/product_version") or "", "type": rd_safe(f"{d}/product_name") or "",
                 "bios": rd_safe(f"{d}/bios_version") or "", "legion": self.is_legion()}
 
@@ -401,6 +516,12 @@ class Laptop:
         for h in glob.glob(f"{SYS}/class/hwmon/hwmon*"):
             if rd_safe(f"{h}/name") == "legion_hwmon":
                 files += sorted(glob.glob(f"{h}/temp*_input") + glob.glob(f"{h}/fan*_input"))
+        files += [p for p in map(self.msi_file, ("shift_mode", "cooler_boost", "webcam", "webcam_block", "fn_key", "cpu/realtime_temperature",
+                                                 "cpu/realtime_fan_speed", "gpu/realtime_temperature", "gpu/realtime_fan_speed")) if p]
+        if self.charge_file():
+            files.append(self.charge_file())
+        if self.kbd_backlight()["available"]:
+            files.append(f"{SYS}/class/leds/msiacpi::kbd_backlight/brightness")
         if self.has_table_limits():
             files += sorted(glob.glob(f"{SYS}/bus/platform/devices/INTC*/odvp*"))
-        return files + [f"{SYS}/firmware/acpi/platform_profile"]
+        return files + [p for p in [f"{SYS}/firmware/acpi/platform_profile"] if os.path.exists(p)]

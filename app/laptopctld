@@ -220,10 +220,13 @@ class Service:
         rtx = self.hw.rtx()
         fan = self.hw.fan_full()
         return {"service": "running", "version": self.version, "laptop": self.hw.model(),
-                "driver": {"legion": bool(self.hw.legion()), "ideapad": bool(self.hw.ideapad())},
+                "driver": {"legion": bool(self.hw.legion()), "ideapad": bool(self.hw.ideapad()),
+                           "msi": bool(self.hw.msi())},
+                "msi": self.hw.is_msi(), "kbd_backlight": self.hw.kbd_backlight(),
                 "mode": self.hw.mode(), "modes": self.hw.modes(),
                 "switches": {**{k: self.hw.switch(k) for k in SWITCHES}, "power_limits": self.limits(),
                              **{k: self.hw.extra(k) for k in LEGION_KEYS},
+                             "fn_left": self.hw.fn_left(),
                              "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
                 "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
                 "vantage": os.path.exists(VANTAGE)}
@@ -237,10 +240,19 @@ class Service:
             self.set_graphics(value)
         elif key == "filter_ms":
             self.hw.set_filter_ms(value)
+        elif key == "charge_level":
+            self.hw.set_charge_level(value)
+        elif key == "kbd_backlight":
+            self.hw.set_kbd_backlight(value)
         elif not isinstance(value, bool):
             raise Refused("the value has to be on or off")
         elif key == "fan_full":
-            self.fans_on() if value else self.fans_off()
+            if self.hw.msi():                        # Cooler Boost works in every mode, so there's nothing to hold
+                self.hw.set_msi("cooler_boost", "on" if value else "off")
+            else:
+                self.fans_on() if value else self.fans_off()
+        elif key == "fn_left":
+            self.hw.set_msi("fn_key", "left" if value else "right")
         elif key in LEGION_KEYS:
             self.hw.set_extra(key, value)
         elif key == "power_limits":

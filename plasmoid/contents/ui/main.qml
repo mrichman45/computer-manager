@@ -20,19 +20,22 @@ PlasmoidItem {
     readonly property bool running: st.service === "running"
     readonly property var sensors: st.sensors || ({ fans: [] })
     readonly property var profiles: ({ "low-power": "quiet", "quiet": "quiet", "balanced": "balanced",
-        "balanced-performance": "performance", "performance": "performance", "custom": "custom", "max-power": "extreme" })
+        "balanced-performance": "performance", "performance": "performance", "custom": "custom", "max-power": "extreme",
+        "eco": "quiet", "comfort": "balanced", "sport": "performance", "turbo": "turbo" })
     readonly property var modes: [
         { key: "quiet", label: "Quiet", color: "#1e88e5" }, { key: "balanced", label: "Balanced", color: "#ffffff" },
-        { key: "performance", label: "Performance", color: "#e53935" }, { key: "custom", label: "Custom", color: "#8e24aa" }
+        { key: "performance", label: "Performance", color: "#e53935" }, { key: "custom", label: "Custom", color: "#8e24aa" },
+        { key: "turbo", label: "Turbo", color: "#fb8c00" }
     ]
     readonly property var modeInfo: modes.filter(function (m) { return m.key === root.mode })[0]
                                     || { label: mode ? mode : "Unknown", color: "#808080" }
     readonly property string summary: {
         if (!running) return ""
         var parts = []
+        var gpu = st.msi ? "NVIDIA" : "RTX"
         if (sensors.cpu_temp) parts.push("CPU " + sensors.cpu_temp + " °C")
-        if (st.rtx) parts.push(st.rtx === "suspended" ? "RTX asleep" : st.rtx === "off" ? "RTX off"
-                   : sensors.gpu_temp ? "RTX " + sensors.gpu_temp + " °C" : "RTX awake")
+        if (st.rtx) parts.push(st.rtx === "suspended" ? gpu + " asleep" : st.rtx === "off" ? gpu + " off"
+                   : sensors.gpu_temp ? gpu + " " + sensors.gpu_temp + " °C" : gpu + " awake")
         if (sensors.fans.length) parts.push("fans " + sensors.fans.slice(0, 2).map(function (f) { return f.rpm }).join(" / ") + " rpm")
         return parts.join(" · ")
     }
@@ -42,7 +45,7 @@ PlasmoidItem {
     }
 
     readonly property string statusCmd: "laptopctl status --json"
-    readonly property string modeCmd: "cat /sys/firmware/acpi/platform_profile"
+    readonly property string modeCmd: "cat /sys/devices/platform/msi-ec/shift_mode /sys/firmware/acpi/platform_profile 2>/dev/null | head -n 1"
     P5Support.DataSource {
         id: exec
         engine: "executable"

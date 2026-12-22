@@ -1,5 +1,5 @@
 [Unit]
-Description=Laptop Control (Lenovo laptop settings)
+Description=Laptop Control (laptop settings)
 After=systemd-modules-load.service
 
 [Service]

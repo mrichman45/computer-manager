@@ -97,7 +97,7 @@ class Settings(Base):
         self.assertEqual((st["mode"], st["rtx"], st["graphics"]["mode"]), ("balanced", "suspended", "hybrid"))
         self.assertEqual({k: v["on"] for k, v in st["switches"].items()},
                          dict(charge_limit=True, rapid_charge=False, overdrive=True, fn_lock=False, win_lock=False,
-                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None, legion_power=False, camera=True, rtx_audio=True, keyboard_filter=False))
+                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None, legion_power=False, camera=True, rtx_audio=True, keyboard_filter=False, fn_left=None))
         self.assertEqual(st["battery"], dict(percent=79, state="Not charging", charger=True, watts=0.0, health=90))
         self.assertEqual((st["sensors"]["cpu_temp"], [f["rpm"] for f in st["sensors"]["fans"]]), (51, [1900, 2000]))
 
@@ -718,6 +718,115 @@ class Lighting(LegionBase):
             for n in ast.walk(ast.parse(open(f"{APP}/{f}").read())):
                 for m in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []:
                     self.assertTrue(m.split(".")[0] in sys.stdlib_module_names or os.path.exists(f"{APP}/{m}.py"), (f, m))
+
+
+class Msi(LegionBase):
+    """The GF75 Thin 10SCXR with msi-ec 0.19 (CONF_G1_1): files, words and refusals as in the driver's source."""
+    def setUp(self):
+        super().setUp()
+        for d in (LEGION, IDEAPAD, f"{SYS}/class/hwmon", f"{SYS}/firmware/acpi"):
+            shutil.rmtree(d)
+        d = f"{SYS}/class/dmi/id"
+        put(f"{d}/product_version", "REV:1.0"); put(f"{d}/product_name", "GF75 Thin 10SCXR")
+        put(f"{d}/board_name", "MS-17F4"); put(f"{d}/sys_vendor", "Micro-Star International Co., Ltd.")
+        self.ec, self.led = f"{SYS}/devices/platform/msi-ec", f"{SYS}/class/leds/msiacpi::kbd_backlight"
+        for n, v in {"fw_version": "17F4EMS1.101", "available_shift_modes": "turbo\neco\ncomfort\nsport", "shift_mode": "unspecified",
+                     "available_fan_modes": "auto\nbasic\nadvanced", "fan_mode": "auto", "cooler_boost": "off", "webcam": "on", "webcam_block": "off",
+                     "fn_key": "right", "win_key": "left", "cpu/realtime_temperature": 58, "cpu/realtime_fan_speed": 3100,
+                     "gpu/realtime_temperature": 41, "gpu/realtime_fan_speed": 0}.items():
+            put(f"{self.ec}/{n}", v)
+        self.limit = f"{SYS}/class/power_supply/BAT0/charge_control_end_threshold"
+        put(self.limit, 0); put(f"{self.led}/brightness", 1); put(f"{self.led}/max_brightness", 3)
+        def driver(path, value):
+            name, ok = os.path.basename(path), True
+            if name == "shift_mode": ok = value in ("eco", "comfort", "sport", "turbo")
+            elif name in ("cooler_boost", "webcam", "webcam_block"): ok = value in ("on", "off")
+            elif name == "fn_key": ok = value in ("left", "right"); put(f"{self.ec}/win_key", "right" if value == "left" else "left")
+            elif name == "charge_control_end_threshold": ok = 10 <= int(value) <= 100
+            else: self.assertEqual(path, f"{self.led}/brightness")
+            if not ok:
+                raise OSError(22, "Invalid argument")
+            real_wr(path, value)
+        hw.wr = daemon.wr = driver
+
+    def test_status(self):
+        st = cli.status()
+        self.assertEqual(st["laptop"], dict(name="MSI GF75 Thin 10SCXR", type="MS-17F4", bios="", legion=False))
+        self.assertEqual((st["msi"], st["driver"], st["mode"], st["modes"]), (True, dict(legion=False, ideapad=False, msi=True), None,
+                                                                              ["quiet", "balanced", "performance", "turbo"]))
+        self.assertEqual({k for k, v in st["switches"].items() if v["available"]}, {"charge_limit", "camera", "fan_full", "fn_left"})
+        self.assertEqual(st["sensors"], dict(cpu_temp=58, gpu_temp=None, fans=[dict(name="CPU fan", rpm=3100), dict(name="GPU fan", rpm=0)]))
+        self.assertFalse([p for p in self.reads if "gpu/realtime_temp" in p], "asleep, so there's nothing to ask")
+        self.assertEqual(st["kbd_backlight"], dict(available=True, level=1, max=3)); self.assertNotIn("light", st)
+        rc, out = self.run_cli()
+        self.assertEqual(rc, 0); self.assertIn("MSI GF75 Thin 10SCXR (MS-17F4", out); self.assertIn("NVIDIA", out)
+        for word in ("RTX", "Legion", "Lenovo", "not offered"):
+            self.assertNotIn(word, out)
+
+    def test_modes(self):
+        for mode, word in (("quiet", "eco"), ("balanced", "comfort"), ("performance", "sport"), ("turbo", "turbo")):
+            self.assertEqual(self.run_cli("mode", mode)[0], 0)
+            self.assertEqual((get(f"{self.ec}/shift_mode"), cli.status()["mode"]), (word, mode))
+        self.assertEqual(self.run_cli("mode", "custom")[0], 1)
+
+    def test_switches(self):
+        for key, name, on, off in (("fan_full", "cooler_boost", "on", "off"), ("fn_left", "fn_key", "left", "right"), ("camera", "webcam_block", "off", "on")):
+            for want in ("on", "off", "on"):
+                rc, out = self.run_cli("set", key, want)
+                self.assertEqual((rc, get(f"{self.ec}/{name}"), self.on(key)), (0, on if want == "on" else off, want == "on"), out)
+        self.assertFalse(os.path.exists(daemon.HOLD), "nothing holds the fans here")
+        self.run_cli("set", "fan_full", "on"); self.run_cli("mode", "quiet")
+        self.assertTrue(self.on("fan_full"), "a mode doesn't end Cooler Boost")
+
+    def test_camera_from_the_keyboard_and_the_old_switch(self):
+        put(f"{self.ec}/webcam", "off")                  # Fn+F6
+        self.assertFalse(self.on("camera"))
+        self.assertEqual(self.run_cli("set", "camera", "on")[0], 0); self.assertTrue(self.on("camera"))
+        put(f"{TMP}/root/var/lib/webcam-switch/off", "")
+        self.assertFalse(self.on("camera")); self.assertIn("sudo webcam on", self.run_cli("set", "camera", "on")[1])
+
+    def test_charge_limit(self):
+        self.assertFalse(self.on("charge_limit"))
+        self.run_cli("set", "charge_limit", "on"); self.assertEqual(get(self.limit), "80")
+        self.assertEqual(self.run_cli("charge-level", "60")[0], 0); self.assertEqual(get(self.limit), "60")
+        self.run_cli("set", "charge_limit", "off"); self.assertEqual((get(self.limit), self.on("charge_limit")), ("100", False))
+        self.run_cli("set", "charge_limit", "on"); self.assertEqual(get(self.limit), "60", "the last level comes back")
+        for bad in ("5", "100", "70"):
+            self.assertEqual(self.run_cli("charge-level", bad)[0], 1)
+        put(self.limit, 72); self.assertEqual(cli.status()["switches"]["charge_limit"], dict(available=True, on=True, level=72))      # KDE set it
+
+    def test_keyboard_light(self):
+        self.assertEqual(self.run_cli("kbd-light", "3")[0], 0); self.assertEqual(get(f"{self.led}/brightness"), "3")
+        self.assertEqual(self.run_cli("kbd-light", "4")[0], 1)
+
+    def test_speaker_tuning(self):
+        home = f"{TMP}/home"
+        self.assertEqual(self.run_cli("set", "speaker_tuning", "off")[0], 1)
+        put(cli.TUNING, f'#!/bin/sh\nmkdir -p {home}/.local/state/msi-speakers; if [ $1 = off ]; then touch {home}/.local/state/msi-speakers/off; else rm -f {home}/.local/state/msi-speakers/off; fi')
+        os.chmod(cli.TUNING, 0o755); put(f"{home}/.local/share/msi-speakers/speakers.wav", "x")
+        for want in ("off", "on"):
+            self.assertEqual(self.run_cli("set", "speaker_tuning", want)[0], 0); self.assertEqual(self.on("speaker_tuning"), want == "on")
+
+    def test_without_the_full_driver(self):
+        shutil.rmtree(self.ec); shutil.rmtree(self.led); os.unlink(self.limit)
+        st = cli.status()
+        self.assertEqual((st["modes"], {k for k, v in st["switches"].items() if v["available"]}), ([], set()))
+        self.assertIn("MSI driver isn't running", self.run_cli()[1])
+        self.assertEqual(self.run_cli("set", "fan_full", "on")[0], 1)
+
+    def test_check_and_legion_things_stay_away(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.check(pause=0), 0)
+        self.assertIn("msi-ec/shift_mode", out.getvalue())
+        self.assertIn("Nothing to do", self.run_cli("transfer")[1])
+        self.assertEqual(self.run_cli("light")[0], 1)
+
+    def test_a_lenovo_never_uses_the_msi_way(self):
+        shutil.rmtree(self.ec)
+        put(f"{SYS}/class/dmi/id/sys_vendor", "LENOVO"); put(self.limit, 80)
+        st = cli.status()
+        self.assertFalse(st["msi"] or st["switches"]["charge_limit"]["available"] or st["kbd_backlight"]["available"])
 
 
 def make_vault(packed=True):

@@ -21,6 +21,8 @@ Kirigami.ApplicationWindow {
     property string busy: ""             // the setting being changed
     property string error: ""
     readonly property bool running: st.service === "running"
+    readonly property bool isMsi: running && st.msi === true
+    readonly property var kbdLight: st.kbd_backlight || ({ available: false })
     readonly property bool isLegion: running && st.laptop.legion === true
     // a Legion explains what its driver is missing; other laptops only show what they have
     function shown(key) { return isLegion || sw(key).available }
@@ -33,7 +35,8 @@ Kirigami.ApplicationWindow {
         { key: "quiet", label: "Quiet", dot: "#1e88e5", tip: "Blue light. Lowest noise and speed." },
         { key: "balanced", label: "Balanced", dot: "#ffffff", tip: "White light. For everyday use." },
         { key: "performance", label: "Performance", dot: "#e53935", tip: "Red light. Full speed." },
-        { key: "custom", label: "Custom", dot: "#8e24aa", tip: "Purple light. Full speed, with the fans' higher speed limit." }
+        { key: "custom", label: "Custom", dot: "#8e24aa", tip: "Purple light. Full speed, with the fans' higher speed limit." },
+        { key: "turbo", label: "Turbo", dot: "#fb8c00", tip: "" }
     ]
 
     function sw(key) { return switches[key] || { available: false, on: null } }
@@ -434,6 +437,12 @@ Kirigami.ApplicationWindow {
                 }
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
+                    visible: root.isMsi && !root.st.driver.msi
+                    type: Kirigami.MessageType.Warning
+                    text: "The MSI driver isn't running, so most settings are missing. In Checkup, apply “MSI fan, power and battery driver”, then restart."
+                }
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
                     visible: root.running && root.st.vantage === true
                     type: Kirigami.MessageType.Warning
                     text: "The old Lenovo Vantage is still installed. In a terminal: sudo laptopctl remove-vantage"
@@ -467,7 +476,8 @@ Kirigami.ApplicationWindow {
                                 autoExclusive: false
                                 checked: root.st.mode === modelData.key
                                 text: modelData.label
-                                QQC2.ToolTip.text: !root.limits.available ? modelData.tip
+                                QQC2.ToolTip.text: modelData.key === "turbo" ? "MSI's fastest mode. Hotter and louder than Performance."
+                                                   : !root.limits.available && !root.isMsi ? modelData.tip
                                                    : modelData.key === "quiet" ? "Lowest noise and speed."
                                                    : modelData.key === "performance" ? "Full speed."
                                                    : "For everyday use."
@@ -503,7 +513,7 @@ Kirigami.ApplicationWindow {
                         }
                         Reading {
                             visible: !!root.st.rtx
-                            name: "RTX"
+                            name: root.isMsi ? "NVIDIA" : "RTX"
                             value: root.st.rtx === "suspended" ? "Asleep" : root.st.rtx === "off" ? "Off"
                                    : root.sensors.gpu_temp ? root.sensors.gpu_temp + " °C" : "Awake"
                         }
@@ -512,7 +522,7 @@ Kirigami.ApplicationWindow {
                             delegate: Reading {
                                 required property var modelData
                                 required property int index
-                                name: "Fan " + (index + 1) + " (rpm)"
+                                name: (root.isMsi ? modelData.name : "Fan " + (index + 1)) + " (rpm)"
                                 value: modelData.rpm
                             }
                         }
@@ -533,7 +543,8 @@ Kirigami.ApplicationWindow {
                     SwitchRow {
                         key: "fan_full"
                         name: "Fans at full speed"
-                        about: info.on && info.returns_to && info.returns_to !== "custom"
+                        about: root.isMsi ? "MSI's Cooler Boost. Loud, but it cools the fastest. Works in every mode."
+                               : info.on && info.returns_to && info.returns_to !== "custom"
                                ? "On, in Custom mode. Switching it off goes back to " + info.returns_to + " mode."
                                : "Loud. This laptop only allows it in Custom mode, so it switches to that and back again afterwards. Fn+Q also ends it."
                     }
@@ -542,7 +553,30 @@ Kirigami.ApplicationWindow {
                     SwitchRow {
                         key: "charge_limit"
                         name: "Charge limit"
-                        about: "Stops charging early so the battery lasts more years. The laptop decides the level; turn it off before a trip."
+                        about: info.level ? (info.on ? "Stops at " + info.level + "% so the battery lasts more years. Turn it off before a trip."
+                                                     : "Off, so it charges to 100%. A limit makes the battery last more years.")
+                               : "Stops charging early so the battery lasts more years. The laptop decides the level; turn it off before a trip."
+                    }
+                    Row_ {
+                        visible: !!root.sw("charge_limit").level && root.sw("charge_limit").on === true
+                        name: "Stop charging at"
+                        about: "60% is best while it's nearly always plugged in."
+                        QQC2.ComboBox {
+                            id: chargeLevel
+                            objectName: "chargeLevel"
+                            readonly property var levels: [60, 80]
+                            readonly property int now: levels.indexOf(root.sw("charge_limit").level)
+                            model: ["60%", "80%"]
+                            enabled: root.busy === ""
+                            currentIndex: now
+                            displayText: currentIndex >= 0 ? currentText : (root.sw("charge_limit").level || "") + "%"
+                            Accessible.name: "Stop charging at"
+                            onActivated: function (i) { root.change("charge_level", "charge-level " + levels[i]) }
+                            Connections {
+                                target: root
+                                function onTickChanged() { if (!chargeLevel.popup.visible) chargeLevel.currentIndex = chargeLevel.now }
+                            }
+                        }
                     }
                     SwitchRow {
                         key: "rapid_charge"
@@ -588,12 +622,13 @@ Kirigami.ApplicationWindow {
                         }
                     }
 
-                    Section { text: "Camera and sound"; visible: root.sw("camera").available || root.sw("rtx_audio").available }
+                    Section { text: "Camera and sound"; visible: root.sw("camera").available || root.sw("rtx_audio").available || root.sw("speaker_tuning").available }
                     SwitchRow {
                         key: "camera"
                         visible: info.available
                         name: "Camera"
-                        about: info.on ? "Apps can use the camera, unless the switch on the laptop's side is off."
+                        about: root.isMsi ? (info.on ? "Apps can use the camera. Fn+F6 also switches it." : "Off. While it's blocked here, Fn+F6 can't bring it back.")
+                               : info.on ? "Apps can use the camera, unless the switch on the laptop's side is off."
                                        : "Off, as if it were unplugged. It stays off after a restart."
                     }
                     SwitchRow {
@@ -601,6 +636,13 @@ Kirigami.ApplicationWindow {
                         visible: info.available
                         name: "RTX HDMI audio"
                         about: "Sound through a monitor or TV on the HDMI port. While it's on, the RTX stays awake and uses more battery."
+                    }
+
+                    SwitchRow {
+                        key: "speaker_tuning"
+                        visible: info.available
+                        name: "Speaker tuning"
+                        about: "MSI's correction for the built-in speakers: less boom and harshness, clearer treble. Headphones are left alone."
                     }
 
                     Section { text: "Automation"; visible: root.sw("legion_power").available }
@@ -617,7 +659,25 @@ Kirigami.ApplicationWindow {
                         about: "Switches sound to headsets and TVs, keeps Steam on the right GPU and reminds you to update."
                     }
 
-                    Section { text: "Keyboard lighting"; visible: root.sw("keyboard_light").available }
+                    Section { text: "Keyboard lighting"; visible: root.sw("keyboard_light").available || root.kbdLight.available }
+                    Row_ {
+                        visible: root.kbdLight.available
+                        name: "Keyboard light"
+                        about: "The same as KDE's keyboard brightness."
+                        QQC2.ComboBox {
+                            id: kbdLevel
+                            objectName: "kbdLevel"
+                            model: ["Off", "Low", "Medium", "High"]
+                            enabled: root.busy === ""
+                            currentIndex: root.kbdLight.available ? root.kbdLight.level : 0
+                            Accessible.name: "Keyboard light"
+                            onActivated: function (i) { root.change("kbd_backlight", "kbd-light " + i) }
+                            Connections {
+                                target: root
+                                function onTickChanged() { if (!kbdLevel.popup.visible && root.kbdLight.available) kbdLevel.currentIndex = root.kbdLight.level }
+                            }
+                        }
+                    }
                     SwitchRow {
                         key: "keyboard_light"
                         visible: info.available
@@ -654,7 +714,13 @@ Kirigami.ApplicationWindow {
                         }
                     }
 
-                    Section { text: "Keyboard and touchpad"; visible: root.shown("fn_lock") || root.shown("win_lock") || root.shown("touchpad") }
+                    Section { text: "Keyboard and touchpad"; visible: root.shown("fn_lock") || root.shown("win_lock") || root.shown("touchpad") || root.sw("fn_left").available }
+                    SwitchRow {
+                        key: "fn_left"
+                        visible: info.available
+                        name: "Fn key on the left"
+                        about: "Swaps the Fn and Windows keys: on, Fn is the left one of the two."
+                    }
                     SwitchRow {
                         key: "fn_lock"
                         name: "Fn lock"

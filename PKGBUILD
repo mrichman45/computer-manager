@@ -1,8 +1,8 @@
 # Build from this checkout:  makepkg -si
 pkgname=laptop-control
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
-pkgdesc="Lenovo Vantage replacement for the Legion Pro 7 16IRX8H and V14 G5 IRL: power modes, fans, charging, overdrive, keyboard lighting, key and touchpad switches, graphics mode; app and Plasma widget"
+pkgdesc="Lenovo Vantage and MSI Center replacement for the Legion Pro 7 16IRX8H, V14 G5 IRL and MSI GF75 Thin: power modes, fans, charging, overdrive, keyboard lighting, key and touchpad switches, graphics mode; app and Plasma widget"
 arch=(any)
 url="https://github.com/mrichman45/laptop-control"
 license=(GPL-3.0-or-later)

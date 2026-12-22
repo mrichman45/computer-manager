@@ -1,6 +1,7 @@
 # Laptop Control
 
-A Lenovo Vantage replacement for Linux (KDE Plasma 6), for the Legion Pro 7 16IRX8H and the Lenovo V14 G5 IRL (83HD):
+A Lenovo Vantage and MSI Center replacement for Linux (KDE Plasma 6), for the Legion Pro 7 16IRX8H, the Lenovo V14 G5 IRL
+(83HD) and the MSI GF75 Thin:
 a small settings app, a panel widget and a command line tool. It uses the Legion driver (`lenovolegionlinux-dkms`) where
 there is one, and the kernel's `ideapad_acpi`. It never wakes the RTX just to read something.
 
@@ -38,6 +39,22 @@ minimum, and raises it again once the laptop is 2 °C cooler. For the i7:
 Switching it off, or stopping the service, puts the old limits back. The kernel's `ideapad-laptop` clears the CPU type in
 the firmware when it switches to Balanced, which cost `thermald` the Performance limits; here it doesn't matter, because
 the CPU type comes from the processor's own name.
+
+**On an MSI (GF75 Thin 10SCXR)** the settings come from the full [msi-ec](https://github.com/BeardOverflow/msi-ec) driver, which
+Checkup installs; the kernel's own version refuses this laptop. The app shows what the driver offers there:
+
+| Setting | Driver file in `/sys/devices/platform/msi-ec` |
+|---|---|
+| Quiet, Balanced, Performance, Turbo | `shift_mode`: `eco`, `comfort`, `sport`, `turbo` |
+| Fans at full speed | `cooler_boost`, in any mode |
+| Charge limit, 60% or 80% | the battery's `charge_control_end_threshold` |
+| Camera | `webcam_block` and `webcam` |
+| Fn key on the left | `fn_key` |
+| Keyboard light | the LED `msiacpi::kbd_backlight` |
+| Speaker tuning | Checkup's `msi-speaker-tuning`, from MSI's Nahimic |
+
+Not offered: custom fan curves. The driver can switch to one (`fan_mode` = `advanced`) but not set it, so the fans stay on
+whatever the laptop has.
 
 Called Legion Control before 0.2.0.
 

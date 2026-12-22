@@ -24,6 +24,11 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   reports, ID 7, 960 bytes; the hidraw node with usage page 0xFF89), run by the user unit `laptop-control-light.service`. It also owns
   Fn+Space, Fn+F9, Fn+F11, Fn+F12 and Fn+Up/Down; legion-fn has the rest. Only the active stored profile is ever written, once.
   `lighting.load()` must never create the file: `transfer` has to find keyfx's looks not taken over yet.
+- 0.8.0: MSI GF75 Thin 10SCXR (board MS-17F4), from msi-ec 0.19's source, which stability-tester installs through DKMS (its step
+  `msi-ec`; firmware 17F4EMS1.1 = CONF_G1_1). All in `hw.py`: `msi()` is the driver's folder, `is_msi()` the maker. Values are words
+  (`on`/`off`, `left`/`right`); `shift_mode` reads `unspecified` until one is chosen; the charge limit reads 0 when it was never set.
+  `fan_mode` is left alone: its `advanced` runs a curve the driver can't show or set. Speaker tuning and `msi-session` stay in
+  stability-tester; `laptopctl` only calls `msi-speaker-tuning`. The nine Windows drivers he sent had no MSI Center in them.
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
@@ -52,6 +57,9 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 
 `rtx-hdmi-auto` exists only on the Legion (never in a repo), so transfer leaves `/usr/local/bin/rtx-hdmi-audio` in place
 while it's there.
+
+MSI GF75 (0.8.0): nothing yet, only a simulated msi-ec. Which side Fn is on from the factory, whether the modes survive a restart, and
+the names of its fans and battery are unknown.
 
 0.7.0's keyboard lighting is only tested against a simulated keyboard: the reports, taking the profile back after Fn+Space, and
 the lights after sleep.

@@ -88,7 +88,7 @@ for t in ("Label", "Button", "ToolButton", "ProgressBar", "ItemDelegate"):
     qmlRegisterType(QUrl.fromLocalFile(os.path.join(STUBS, "pc_" + t + ".qml")), "org.kde.plasma.components", 3, 0, t)
 
 STATUS = {
-    "service": "running", "version": "0.7.0", "vantage": False,
+    "service": "running", "version": "0.8.0", "vantage": False,
     "laptop": {"name": "Legion Pro 7 16IRX8H", "type": "82WQ", "bios": "KWCN54WW", "legion": True},
     "driver": {"legion": True, "ideapad": True}, "mode": "balanced", "modes": ["quiet", "balanced", "performance", "custom"],
     "switches": dict({k: {"available": True, "on": k in ("charge_limit", "overdrive", "touchpad")} for k in (
@@ -118,6 +118,16 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
 del V14["light"]
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
+off = {k: {"available": False, "on": None} for k in STATUS["switches"]}
+MSI = dict(V14, laptop={"name": "MSI GF75 Thin 10SCXR", "type": "MS-17F4", "bios": "E17F4IMS.10F", "legion": False}, msi=True, rtx="suspended", mode="turbo",
+           driver={"legion": False, "ideapad": False, "msi": True}, modes=["quiet", "balanced", "performance", "turbo"],
+           kbd_backlight={"available": True, "level": 2, "max": 3},
+           sensors={"cpu_temp": 58, "gpu_temp": None, "fans": [{"name": "CPU fan", "rpm": 3100}, {"name": "GPU fan", "rpm": 0}]},
+           switches=dict(off, power_limits={"available": False, "on": None}, charge_limit={"available": True, "on": True, "level": 60},
+                         camera={"available": True, "on": True}, fan_full={"available": True, "on": False, "returns_to": None},
+                         fn_left={"available": True, "on": True}, speaker_tuning={"available": True, "on": True}))
+MSI_NO_DRIVER = dict(MSI, driver={"legion": False, "ideapad": False, "msi": False}, mode=None, modes=[], kbd_backlight={"available": False, "level": None, "max": 0},
+                     switches=off, sensors={"cpu_temp": 58, "gpu_temp": None, "fans": []})
 DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now laptop-control.service"}
 
 
@@ -210,7 +220,7 @@ if __name__ == "__main__":
     app = QGuiApplication(sys.argv)
     failed = False
     main, widget = os.path.join(ROOT, "app", "qml", "Main.qml"), os.path.join(ROOT, "plasmoid", "contents", "ui", "main.qml")
-    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, V14_PROBLEM, "app-v14-problem"),
+    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, V14_PROBLEM, "app-v14-problem"), (main, MSI, "app-msi"), (main, MSI_NO_DRIVER, "app-msi-no-driver"), (widget, MSI, "widget-msi"),
                                (widget, STATUS, "widget"), (widget, BUSY, "widget-busy"), (widget, DOWN, "widget-down")):
         w, h = run(path, status, [""], name)
         changed = [c for c in h.commands if c.startswith("laptopctl") and "status" not in c]

@@ -2,7 +2,7 @@
 """laptopctl: command line for Laptop Control.
 
   laptopctl status [--json]
-  laptopctl mode quiet|balanced|performance|custom      like Fn+Q
+  laptopctl mode quiet|balanced|performance|custom|turbo   like Fn+Q (custom: Legion, turbo: MSI)
   laptopctl set SWITCH on|off
         fan_full       fans at full speed
         charge_limit   stop charging early
@@ -13,8 +13,10 @@
         win_lock       Windows key lock (on = the key does nothing)
         touchpad       touchpad
         usb_charging   charge devices over USB while the laptop is off
+        camera         the built-in camera (Legion and MSI)
+        fn_left        MSI: the Fn key is the left one of Fn and Windows
+        speaker_tuning MSI: the speaker correction Checkup installs
      Legion only:
-        camera         the built-in camera; off is remembered
         rtx_audio      sound through a monitor on the RTX (on keeps the RTX awake)
         keyboard_filter  no double letters from worn keys on connected keyboards
         lenovo_keys    what Fn+R, Fn+N... do, and the pop-ups for them
@@ -25,6 +27,8 @@
   laptopctl light edit LOOK SETTING=VALUE...            effect, color, color2, speed, brightness, reactive,
                                                         reactive_color, fade; LOOK can also be battery or game
   laptopctl light new NAME [LIKE] | light delete NAME   a look of your own, starting as a copy of LIKE
+  laptopctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
+  laptopctl kbd-light 0..3                              MSI: the keyboard's light
   laptopctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
   laptopctl transfer                                    Legion: take all of these over from Checkup's own copies
   laptopctl graphics hybrid|discrete                    after the next restart
@@ -46,7 +50,8 @@ NAMES = {"power_limits": "Lenovo's power limits", "fan_full": "Fans at full spee
          "touchpad": "Touchpad", "usb_charging": "USB charging when off",
          "camera": "Camera", "rtx_audio": "RTX HDMI audio", "keyboard_filter": "Keyboard filter", "lenovo_keys": "Lenovo keys",
          "legion_power": "Power automation", "legion_session": "Session automation",
-         "keyboard_light": "Keyboard lighting"}
+         "keyboard_light": "Keyboard lighting", "fn_left": "Fn key on the left", "speaker_tuning": "Speaker tuning"}
+TUNING = f"{os.environ.get('LAPTOP_CONTROL_HOME', os.path.expanduser('~'))}/.local/bin/msi-speaker-tuning"    # Checkup's step speaker-tuning
 LIGHT_UNIT = "laptop-control-light.service"
 FN_UNIT, OLD_FN = "laptop-control-fn.service", "legion-fn.service"
 SESSION_UNIT = "legion-session.service"
@@ -138,7 +143,25 @@ def status():
         if st["laptop"].get("legion"):
             import lighting
             st["light"] = lighting.overview()
+        st["switches"]["speaker_tuning"] = speaker_tuning(st)
     return st
+
+
+def speaker_tuning(st):
+    """MSI's speaker correction runs in your PipeWire; Checkup installs it and its own command switches it."""
+    there = bool(st.get("msi")) and os.path.exists(TUNING) and os.path.exists(f"{HOME}/.local/share/msi-speakers/speakers.wav")
+    off = f"{os.environ.get('XDG_STATE_HOME') or HOME + '/.local/state'}/msi-speakers/off"
+    return {"available": there, "on": not os.path.exists(off) if there else None}
+
+
+def set_speaker_tuning(on):
+    if not speaker_tuning(ask({"cmd": "status"}))["available"]:
+        return {"ok": False, "error": "Checkup's step \"MSI's own speaker tuning\" isn't installed"}
+    try:
+        subprocess.run([TUNING, "on" if on else "off"], capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True}
 
 
 def set_session_switch(key, on):
@@ -367,7 +390,7 @@ def transfer():
 
 
 def change(key, value, as_json):
-    r = set_session_switch(key, value) if key in SESSION_KEYS else ask({"cmd": "set", "key": key, "value": value}, 90)
+    r = set_speaker_tuning(value) if key == "speaker_tuning" else set_session_switch(key, value) if key in SESSION_KEYS else ask({"cmd": "set", "key": key, "value": value}, 90)
     if r.get("ok") and key == "touchpad":
         kde_touchpad(value)
     if as_json:
@@ -390,11 +413,17 @@ def show(st):
     print(f"{'Power mode':<24}{st['mode'] or '?'}")
     for k, name in NAMES.items():
         v = sw.get(k) or {"available": False, "on": None}
-        if not v["available"] and (k in ("power_limits", *SESSION_KEYS) or not st["laptop"]["legion"]):
+        if not v["available"] and (k in ("power_limits", "fn_left", "speaker_tuning", *SESSION_KEYS) or not st["laptop"]["legion"]):
             continue                                # a Legion lists what its driver is missing; others what they have
         print(f"{name:<24}" + ("not offered by the driver" if not v["available"] else
                                "?" + (f" ({v['error']})" if v.get("error") else "") if v["on"] is None else
                                "on" if v["on"] else "off"))
+    if st.get("msi") and not st["driver"]["msi"]:
+        print("The MSI driver isn't running, so most settings are missing. Checkup installs it: \"MSI fan, power and battery driver\"")
+    if sw["charge_limit"].get("level"):
+        print(f"{'Charging stops at':<24}" + (f"{sw['charge_limit']['level']}%" if sw["charge_limit"]["on"] else "100%"))
+    if st.get("kbd_backlight", {}).get("available"):
+        print(f"{'Keyboard light':<24}{st['kbd_backlight']['level']} of {st['kbd_backlight']['max']}")
     lim = sw["power_limits"]
     if lim["available"] and lim["watts"]:
         r = lim.get("range")
@@ -406,7 +435,7 @@ def show(st):
         print(f"{'Graphics mode':<24}" + ("not offered by the driver" if not g["available"] else (g["mode"] or "?")
           + (f", {g['pending']} after a restart" if g["pending"] else "")))
     if st["rtx"]:
-        print(f"{'RTX':<24}{ {'active': 'awake', 'suspended': 'asleep', 'off': 'not on the bus'}.get(st['rtx'], st['rtx'])}")
+        print(f"{'NVIDIA' if st.get('msi') else 'RTX':<24}{ {'active': 'awake', 'suspended': 'asleep', 'off': 'not on the bus'}.get(st['rtx'], st['rtx'])}")
     t = [f"CPU {s['cpu_temp']} °C"] if s["cpu_temp"] else []
     t += [f"GPU {s['gpu_temp']} °C"] if s["gpu_temp"] else []
     print(f"{'Temperatures':<24}{', '.join(t) or '?'}")
@@ -512,6 +541,10 @@ def main(argv):
         return change("graphics", a[1], as_json)
     if a[0] == "set" and len(a) == 3 and a[1] in NAMES and a[2] in ("on", "off"):
         return change(a[1], a[2] == "on", as_json)
+    if a[0] == "charge-level" and len(a) == 2 and a[1].isdigit():
+        return change("charge_level", int(a[1]), as_json)
+    if a[0] == "kbd-light" and len(a) == 2 and a[1].isdigit():
+        return change("kbd_backlight", int(a[1]), as_json)
     if a[0] == "filter-ms" and len(a) == 2 and a[1].isdigit():
         return change("filter_ms", int(a[1]), as_json)
     if a[0] == "light":
