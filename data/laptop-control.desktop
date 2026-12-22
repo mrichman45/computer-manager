@@ -2,7 +2,7 @@
 Type=Application
 Name=Laptop Control
 GenericName=Laptop settings
-Comment=Power modes, fans, battery charging, display overdrive, keyboard and touchpad switches, graphics mode
+Comment=Power modes, fans, battery charging, display overdrive, keyboard lighting, keyboard and touchpad switches, graphics mode
 Exec=laptop-control
 Icon=computer-laptop
 Categories=Settings;HardwareSettings;

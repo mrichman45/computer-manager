@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs as Dialogs
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as P5Support
 
@@ -42,6 +43,11 @@ Kirigami.ApplicationWindow {
         exec.run("laptopctl " + args + " --json")
     }
     function refresh() { exec.run(statusCmd) }
+    // keyboard lighting: the looks, by the key laptopctl knows them by
+    readonly property var noLight: ({ looks: [], current: "auto", now: {}, error: "" })
+    property var light: noLight          // only replaced when it changes, so open lists aren't disturbed every 2 s
+    readonly property var pickable: light.looks.filter(function (l) { return l.key !== "battery" && l.key !== "game" })
+    function look(key) { return light.looks.filter(function (l) { return l.key === key })[0] || null }
     readonly property string statusCmd: "laptopctl status --json"
 
     P5Support.DataSource {
@@ -54,6 +60,8 @@ Kirigami.ApplicationWindow {
             try { r = JSON.parse(data["stdout"]) } catch (e) { }
             if (source === root.statusCmd) {
                 root.st = r || { service: "not running", error: "laptopctl didn't answer" }
+                var l = root.st.light || root.noLight
+                if (JSON.stringify(l) !== JSON.stringify(root.light)) root.light = l
                 root.tick++
                 return
             }
@@ -117,6 +125,25 @@ Kirigami.ApplicationWindow {
             }
         }
     }
+    component ColorButton: QQC2.Button {
+        id: colorButton
+        property color value: "white"
+        signal picked(string hex)
+        implicitWidth: Kirigami.Units.gridUnit * 5
+        contentItem: Rectangle {
+            implicitHeight: Kirigami.Units.gridUnit
+            radius: 3
+            color: colorButton.value
+            opacity: colorButton.enabled ? 1 : 0.3
+            border.width: 1
+            border.color: Kirigami.Theme.disabledTextColor
+        }
+        onClicked: {
+            colorDialog.target = colorButton
+            colorDialog.selectedColor = value
+            colorDialog.open()
+        }
+    }
     component Reading: ColumnLayout {
         property string name
         property string value
@@ -125,6 +152,238 @@ Kirigami.ApplicationWindow {
         Layout.preferredWidth: 1
         QQC2.Label { text: parent.value; font.bold: true; font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2 }
         QQC2.Label { text: parent.name; opacity: 0.7; Layout.fillWidth: true; elide: Text.ElideRight }
+    }
+
+    Dialogs.ColorDialog {
+        id: colorDialog
+        property var target: null
+        onAccepted: {
+            target.value = selectedColor
+            target.picked(String(selectedColor).slice(-6))
+        }
+    }
+
+    // The looks' editor. Changes go to the keyboard while you make them.
+    QQC2.Dialog {
+        id: lightDialog
+        objectName: "lightDialog"
+        property string key: "auto"
+        property var pending: ({})       // settings not sent yet
+        property bool loading: false
+        readonly property var now: root.look(key)
+        readonly property string effect: effectBox.currentValue || ""
+        readonly property var effects: [["wave", "Wave"], ["breathing", "Breathing"], ["rainbow", "Rainbow"],
+            ["colorshift", "Color shift"], ["static", "Static"], ["visualizer", "Music visualizer"], ["off", "Off"]]
+        parent: QQC2.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(root.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 30)
+        modal: true
+        title: "Keyboard lighting"
+        standardButtons: QQC2.Dialog.Close
+
+        function show() { root.error = ""; key = root.light.current; fill(); open() }
+        function set(name, value) {
+            if (loading) return
+            var p = pending
+            p[name] = value
+            pending = p
+            sendLater.restart()
+        }
+        function fill() {
+            if (!now || sendLater.running) return
+            loading = true
+            lookBox.currentIndex = root.light.looks.map(function (l) { return l.key }).indexOf(key)
+            effectBox.currentIndex = effects.map(function (e) { return e[0] }).indexOf(now.effect)
+            color1.value = now.color
+            color2.value = now.color2
+            if (!speed.pressed) speed.value = now.speed
+            if (!bright.pressed) bright.value = now.brightness
+            typedBox.currentIndex = ["off", "glow", "ripple"].indexOf(now.reactive)
+            rainbowKeys.checked = now.reactive_color === "rainbow"
+            if (now.reactive_color !== "rainbow") typedColor.value = now.reactive_color
+            if (!fade.pressed) fade.value = now.fade
+            loading = false
+        }
+        function choose(k) {
+            if (Object.keys(pending).length) return      // the last change to the other look goes first
+            key = k
+            fill()
+            if (k !== "battery" && k !== "game") root.change("light", "light " + k)
+        }
+        onClosed: newRow.visible = false
+        Connections {
+            target: root
+            function onTickChanged() { if (lightDialog.visible) lightDialog.fill() }
+        }
+        Timer {
+            id: sendLater
+            interval: 250
+            repeat: true                                 // one command at a time
+            onTriggered: {
+                if (root.busy !== "") return
+                stop()
+                var args = Object.keys(lightDialog.pending).map(function (k) { return k + "=" + lightDialog.pending[k] })
+                lightDialog.pending = ({})
+                if (args.length) root.change("light", "light edit " + lightDialog.key + " " + args.join(" "))
+            }
+        }
+
+        ColumnLayout {
+            width: lightDialog.availableWidth
+            spacing: Kirigami.Units.largeSpacing
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: root.error !== ""
+                type: Kirigami.MessageType.Error
+                text: root.error
+            }
+            RowLayout {
+                QQC2.ComboBox {
+                    id: lookBox
+                    Layout.fillWidth: true
+                    enabled: !sendLater.running
+                    textRole: "label"
+                    valueRole: "key"
+                    model: root.light.looks
+                    onModelChanged: Qt.callLater(lightDialog.fill)
+                    Accessible.name: "Look to change"
+                    onActivated: lightDialog.choose(currentValue)
+                }
+                QQC2.Button {
+                    text: "New…"
+                    icon.name: "list-add"
+                    onClicked: { newRow.visible = true; newName.text = ""; newName.forceActiveFocus() }
+                }
+                QQC2.Button {
+                    text: "Delete"
+                    icon.name: "edit-delete"
+                    visible: !!lightDialog.now && lightDialog.now.own
+                    onClicked: {
+                        var gone = lightDialog.key
+                        lightDialog.key = "auto"
+                        root.change("light", "light delete " + gone)
+                    }
+                }
+            }
+            RowLayout {
+                id: newRow
+                visible: false
+                QQC2.TextField {
+                    id: newName
+                    Layout.fillWidth: true
+                    placeholderText: "Name of the new look"
+                    validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9_ ]{1,30}/ }
+                    onAccepted: create.clicked()
+                }
+                QQC2.Button {
+                    id: create
+                    text: "Create"
+                    enabled: newName.text.trim() !== "" && root.busy === ""
+                    onClicked: {
+                        if (!enabled) return
+                        var k = newName.text.trim().toLowerCase().split(/\s+/).join("_")
+                        root.change("light", "light new " + k + " " + lightDialog.key)
+                        lightDialog.key = k
+                        newRow.visible = false
+                    }
+                }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: lightDialog.key === "auto" ? "Used when you haven't picked another look. On battery, “On battery” takes over."
+                      : lightDialog.key === "battery" ? "Used on battery while the picked look is Default. A still look uses the least power."
+                      : lightDialog.key === "game" ? "Used while a Steam game runs, whatever look is picked."
+                      : "The keyboard shows it while you change it."
+            }
+            GridLayout {
+                columns: 2
+                columnSpacing: Kirigami.Units.largeSpacing
+                rowSpacing: Kirigami.Units.smallSpacing
+                Layout.fillWidth: true
+                QQC2.Label { text: "Effect" }
+                QQC2.ComboBox {
+                    id: effectBox
+                    objectName: "effectBox"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "key"
+                    model: lightDialog.effects.map(function (e) { return { key: e[0], label: e[1] } })
+                    Accessible.name: "Effect"
+                    onActivated: lightDialog.set("effect", currentValue)
+                }
+                QQC2.Label { text: "Color"; visible: color1.visible }
+                RowLayout {
+                    ColorButton {
+                        id: color1
+                        visible: ["wave", "breathing", "static", "visualizer"].indexOf(lightDialog.effect) >= 0
+                        Accessible.name: "Color"
+                        onPicked: function (hex) { lightDialog.set("color", hex) }
+                    }
+                    QQC2.Label { text: "and"; visible: color2.visible }
+                    ColorButton {
+                        id: color2
+                        visible: lightDialog.effect === "breathing"
+                        Accessible.name: "Second color"
+                        onPicked: function (hex) { lightDialog.set("color2", hex) }
+                    }
+                }
+                QQC2.Label { text: "Speed"; visible: speed.visible }
+                QQC2.Slider {
+                    id: speed
+                    visible: ["static", "off", "visualizer"].indexOf(lightDialog.effect) < 0
+                    Layout.fillWidth: true
+                    from: 0.1; to: 4; stepSize: 0.1
+                    Accessible.name: "Speed"
+                    onMoved: lightDialog.set("speed", value.toFixed(2))
+                }
+                QQC2.Label { text: "Brightness"; visible: bright.visible }
+                QQC2.Slider {
+                    id: bright
+                    visible: lightDialog.effect !== "off"
+                    Layout.fillWidth: true
+                    from: 0.05; to: 1; stepSize: 0.05
+                    Accessible.name: "Brightness"
+                    onMoved: lightDialog.set("brightness", value.toFixed(2))
+                }
+                QQC2.Label { text: "Keys you type" }
+                QQC2.ComboBox {
+                    id: typedBox
+                    Layout.fillWidth: true
+                    model: ["Nothing", "Light up", "Send out a ripple"]
+                    Accessible.name: "Keys you type"
+                    onActivated: function (i) { lightDialog.set("reactive", ["off", "glow", "ripple"][i]) }
+                }
+                QQC2.Label { text: "Their color"; visible: typedBox.currentIndex > 0 }
+                RowLayout {
+                    visible: typedBox.currentIndex > 0
+                    ColorButton {
+                        id: typedColor
+                        enabled: !rainbowKeys.checked
+                        Accessible.name: "Color of typed keys"
+                        onPicked: function (hex) { lightDialog.set("reactive_color", hex) }
+                    }
+                    QQC2.CheckBox {
+                        id: rainbowKeys
+                        text: "Another color each time"
+                        onToggled: lightDialog.set("reactive_color", checked ? "rainbow" : String(typedColor.value).slice(-6))
+                    }
+                }
+                QQC2.Label { text: "Fades out in"; visible: typedBox.currentIndex > 0 }
+                RowLayout {
+                    visible: typedBox.currentIndex > 0
+                    QQC2.Slider {
+                        id: fade
+                        Layout.fillWidth: true
+                        from: 0.1; to: 5; stepSize: 0.1
+                        Accessible.name: "Fade time"
+                        onMoved: lightDialog.set("fade", value.toFixed(2))
+                    }
+                    QQC2.Label { text: fade.value.toFixed(1) + " s" }
+                }
+            }
+        }
     }
 
     QQC2.Dialog {
@@ -355,7 +614,44 @@ Kirigami.ApplicationWindow {
                         key: "legion_session"
                         visible: info.available
                         name: "Session automation"
-                        about: "Switches sound to headsets and TVs, keeps Steam on the right GPU, runs the keyboard lighting and reminds you to update."
+                        about: "Switches sound to headsets and TVs, keeps Steam on the right GPU and reminds you to update."
+                    }
+
+                    Section { text: "Keyboard lighting"; visible: root.sw("keyboard_light").available }
+                    SwitchRow {
+                        key: "keyboard_light"
+                        visible: info.available
+                        name: "Lighting effects"
+                        about: "Colors and effects for each key and the front light strip. Fn+Space steps through the looks. When switched off, the last colors stay."
+                    }
+                    Row_ {
+                        visible: root.sw("keyboard_light").available && root.sw("keyboard_light").on === true
+                        name: "Look"
+                        about: root.light.error || root.light.now.error ? "Problem: " + (root.light.error || root.light.now.error)
+                               : root.light.now.instead === "game" ? "A game is running, so its own look shows now."
+                               : root.light.now.instead === "battery" ? "The laptop is on battery, so that look shows now." : ""
+                        QQC2.ComboBox {
+                            id: lookPicker
+                            objectName: "lookPicker"
+                            readonly property int now: root.pickable.map(function (l) { return l.key }).indexOf(root.light.current)
+                            textRole: "label"
+                            valueRole: "key"
+                            model: root.pickable
+                            enabled: root.busy === "" && root.pickable.length > 0
+                            currentIndex: now
+                            Accessible.name: "Look"
+                            onActivated: root.change("light", "light " + currentValue)
+                            Connections {
+                                target: root
+                                function onTickChanged() { if (!lookPicker.popup.visible) lookPicker.currentIndex = lookPicker.now }
+                            }
+                        }
+                        QQC2.Button {
+                            objectName: "editLooks"
+                            text: "Change…"
+                            enabled: root.light.looks.length > 0
+                            onClicked: lightDialog.show()
+                        }
                     }
 
                     Section { text: "Keyboard and touchpad"; visible: root.shown("fn_lock") || root.shown("win_lock") || root.shown("touchpad") }

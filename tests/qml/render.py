@@ -7,7 +7,7 @@ from PySide6.QtCore import QObject, Slot, QUrl, QTimer, QCoreApplication
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType, qmlRegisterSingletonType, QmlElement, QmlAttached, QmlUncreatable, QmlAnonymous
 from PySide6.QtQuick import QQuickWindow, QQuickView
-from PySide6.QtCore import Property, Signal, QPointF, Qt
+from PySide6.QtCore import Property, Signal, QPointF, Qt, QMetaObject, Q_ARG
 from PySide6.QtTest import QTest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,7 +88,7 @@ for t in ("Label", "Button", "ToolButton", "ProgressBar", "ItemDelegate"):
     qmlRegisterType(QUrl.fromLocalFile(os.path.join(STUBS, "pc_" + t + ".qml")), "org.kde.plasma.components", 3, 0, t)
 
 STATUS = {
-    "service": "running", "version": "0.6.0", "vantage": False,
+    "service": "running", "version": "0.7.0", "vantage": False,
     "laptop": {"name": "Legion Pro 7 16IRX8H", "type": "82WQ", "bios": "KWCN54WW", "legion": True},
     "driver": {"legion": True, "ideapad": True}, "mode": "balanced", "modes": ["quiet", "balanced", "performance", "custom"],
     "switches": dict({k: {"available": True, "on": k in ("charge_limit", "overdrive", "touchpad")} for k in (
@@ -101,6 +101,12 @@ STATUS = {
 STATUS["switches"].update(camera={"available": True, "on": True}, rtx_audio={"available": True, "on": False},
                           keyboard_filter={"available": True, "on": True, "ms": 45}, lenovo_keys={"available": True, "on": True},
                           legion_power={"available": True, "on": True}, legion_session={"available": True, "on": True})
+LOOK = {"color": "#00aaff", "color2": "#6a00ff", "speed": 1.0, "brightness": 1.0, "reactive": "glow", "reactive_color": "#ffffff", "fade": 0.6}
+STATUS["switches"]["keyboard_light"] = {"available": True, "on": True}
+STATUS["light"] = {"current": "sunset", "error": "", "now": {"instead": "", "game": None, "error": ""}, "looks": [
+    dict(LOOK, key=k, label=n, own=k == "sunset", effect=e) for k, n, e in (
+        ("auto", "Default", "wave"), ("rainbow", "Rainbow", "rainbow"), ("sunset", "Sunset", "breathing"),
+        ("battery", "On battery", "static"), ("game", "While a game runs", "static"))]}
 BUSY = dict(STATUS, mode="custom", vantage=True, rtx="active", graphics={"available": True, "mode": "hybrid", "pending": "discrete"},
             sensors={"cpu_temp": 88, "gpu_temp": 74, "fans": [{"name": "Fan 1", "rpm": 7000}, {"name": "Fan 2", "rpm": 7100}]},
             switches=dict(STATUS["switches"], overdrive={"available": False, "on": None},
@@ -109,6 +115,7 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            driver={"legion": False, "ideapad": True}, modes=["quiet", "balanced", "performance"],
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
+del V14["light"]
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
 DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now laptop-control.service"}
@@ -176,6 +183,21 @@ def run(path, status, pages, prefix):
             warnings.append("clicking the switch sent " + str(h.commands[n:]))
         if not toggle.property("checked") or "didn't change" not in root.property("error"):
             warnings.append("a refused change isn't shown")
+        h.commands = h.commands[:n]
+        # the look editor: opens on the picked look, sends nothing by itself, and a change goes to that look
+        dialog = root.findChild(QObject, "lightDialog")
+        QMetaObject.invokeMethod(dialog, "show")
+        settle(900)
+        win.grabWindow().save(os.path.join(SHOTS, "app-light.png"))
+        sent = [c for c in h.commands[n:] if "status" not in c]
+        if sent or not dialog.property("visible") or root.findChild(QObject, "effectBox").property("currentIndex") != 1:
+            warnings.append(f"the look editor didn't open right; sent {sent}")
+        QMetaObject.invokeMethod(dialog, "set", Q_ARG("QVariant", "speed"), Q_ARG("QVariant", "2.00"))
+        QMetaObject.invokeMethod(dialog, "set", Q_ARG("QVariant", "color"), Q_ARG("QVariant", "ff0000"))
+        settle(900)
+        sent = [c for c in h.commands[n:] if "status" not in c]
+        if sent != ["laptopctl light edit sunset speed=2.00 color=ff0000 --json"]:
+            warnings.append(f"the look editor sent {sent}")
         h.commands = h.commands[:n]
     engine.rootContext().setContextProperty("harness", h)
     for o in engine.rootObjects():

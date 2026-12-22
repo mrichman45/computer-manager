@@ -19,7 +19,12 @@
         keyboard_filter  no double letters from worn keys on connected keyboards
         lenovo_keys    what Fn+R, Fn+N... do, and the pop-ups for them
         legion_power   legion-system: CPU speed, fans, power cap and RTX for each power mode
-        legion_session legion-session: headset switching, Steam's GPU, keyboard lighting, update reminder
+        legion_session legion-session: headset switching, Steam's GPU, update reminder
+        keyboard_light the keyboard's lighting
+  laptopctl light [next|prev|LOOK]                      Legion: list the keyboard's looks, or pick one
+  laptopctl light edit LOOK SETTING=VALUE...            effect, color, color2, speed, brightness, reactive,
+                                                        reactive_color, fade; LOOK can also be battery or game
+  laptopctl light new NAME [LIKE] | light delete NAME   a look of your own, starting as a copy of LIKE
   laptopctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
   laptopctl transfer                                    Legion: take all of these over from Checkup's own copies
   laptopctl graphics hybrid|discrete                    after the next restart
@@ -40,14 +45,21 @@ NAMES = {"power_limits": "Lenovo's power limits", "fan_full": "Fans at full spee
          "overdrive": "Display overdrive", "fn_lock": "Fn lock", "win_lock": "Windows key lock",
          "touchpad": "Touchpad", "usb_charging": "USB charging when off",
          "camera": "Camera", "rtx_audio": "RTX HDMI audio", "keyboard_filter": "Keyboard filter", "lenovo_keys": "Lenovo keys",
-         "legion_power": "Power automation", "legion_session": "Session automation"}
+         "legion_power": "Power automation", "legion_session": "Session automation",
+         "keyboard_light": "Keyboard lighting"}
+LIGHT_UNIT = "laptop-control-light.service"
 FN_UNIT, OLD_FN = "laptop-control-fn.service", "legion-fn.service"
 SESSION_UNIT = "legion-session.service"
-SESSION_KEYS = {"lenovo_keys": (FN_UNIT, "graphical-session.target"), "legion_session": (SESSION_UNIT, "default.target")}
+SESSION_KEYS = {"lenovo_keys": (FN_UNIT, "graphical-session.target"), "legion_session": (SESSION_UNIT, "default.target"),
+                "keyboard_light": (LIGHT_UNIT, "graphical-session.target")}
 GPU_TOOLS = ("gpu-run", "game-gpu", "steam-gpu", "gpu-app")     # menu entries, Steam and Heroic use them in ~/.local/bin
 HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
 USER_UNITS = f"{HOME}/.config/systemd/user"
-OLD_WIDGET = "org.webcamswitch.widget"
+OLD_WIDGET, KEYFX_WIDGET = "org.webcamswitch.widget", "org.michael.keyfx"
+# keyfx and what it left in the home folder, replaced by legion/keyboard-light (0.7.0)
+KEYFX_FILES = [".local/bin/keyfx", ".local/bin/keyfx-gui", ".local/bin/keyfx-launcher", ".local/share/applications/keyfx-gui.desktop",
+               ".local/share/applications/keyfx-launcher.desktop", ".local/share/keyfx", ".config/keyfx",
+               f".local/share/plasma/plasmoids/{KEYFX_WIDGET}"]
 VANTAGE_UNITS = ["vantaged.service", "vantage-gpu-patch.path", "vantage-gpu-patch.service"]
 # what its Makefile installs, plus the GPU patch
 VANTAGE_FILES = [
@@ -123,6 +135,9 @@ def status():
     st = ask({"cmd": "status"})
     if "switches" in st:
         st["switches"].update({k: session_switch(st, k) for k in SESSION_KEYS})
+        if st["laptop"].get("legion"):
+            import lighting
+            st["light"] = lighting.overview()
     return st
 
 
@@ -201,6 +216,114 @@ def transfer_session():
     return ""
 
 
+def remove_widget(name):
+    """An old widget of ours, also from the panel's list of widgets"""
+    if os.path.isdir(f"{HOME}/.local/share/plasma/plasmoids/{name}"):
+        try:
+            subprocess.run(["kpackagetool6", "-t", "Plasma/Applet", "-r", name], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"Couldn't remove the old widget {name}:", e, file=sys.stderr)
+
+
+def transfer_light():
+    """keyfx and OpenRGB -> legion/keyboard-light. The looks are kept. Returns a problem, or ""."""
+    import lighting, shutil, tomllib
+    state = f"{HOME}/.local/state/laptop-control"
+    done = f"{state}/light-transferred"
+    old = [f for f in KEYFX_FILES if os.path.lexists(f"{HOME}/{f}")]
+    first = not os.path.exists(done)
+    if not old and not first:
+        return ""
+    os.makedirs(state, exist_ok=True)
+    text = text_of(f"{HOME}/.config/keyfx/config.toml")
+    if old:
+        with tarfile.open(f"{state}/keyfx-backup-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz", "w:gz") as t:
+            for f in old:
+                t.add(f"{HOME}/{f}", arcname=f, filter=lambda i: None if i.name == ".local/share/keyfx/venv" else i)
+    if text and (first or not os.path.exists(lighting.CONFIG)):
+        try:
+            tomllib.loads(text)
+        except ValueError as e:
+            return f"~/.config/keyfx/config.toml has a mistake in it, so keyfx was left as it is: {e}"
+        lighting.replace(lighting.CONFIG, text)
+        look = text_of(f"{HOME}/.config/keyfx/current").strip()
+        if look:
+            lighting.replace(lighting.CURRENT, look + "\n")
+    user_systemctl("daemon-reload")
+    user_systemctl("try-restart", SESSION_UNIT)          # until now it started keyfx again whenever that stopped
+    user_systemctl("stop", "keyfx.service", "openrgb-server.service")
+    remove_widget(KEYFX_WIDGET)
+    for f in old:
+        p = f"{HOME}/{f}"
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p, ignore_errors=True)
+        elif os.path.lexists(p):
+            os.unlink(p)
+    if first and "KEYBOARD=no" not in text_of(f"{HOME}/.config/laptop-control/legion-session.conf").split():
+        problem = user_systemctl("enable", "--now", LIGHT_UNIT)
+        if problem:
+            return "the keyboard lighting didn't start: " + problem
+    with open(done, "w"):
+        pass
+    return ""
+
+
+def unneeded():
+    """Packages only keyfx used, that are installed and that no other package needs"""
+    out = []
+    for p in ("openrgb", "python-evdev", "python-numpy"):
+        try:
+            r = subprocess.run(["pacman", "-Qi", p], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+        except OSError:
+            return []
+        if any(l.split(":", 1)[1].strip() == "None" for l in r.stdout.splitlines() if l.startswith("Required By")):
+            out.append(p)
+    return out
+
+
+def light(a, as_json):
+    """laptopctl light ..."""
+    import hw, lighting
+    try:
+        if not hw.Laptop().is_legion():
+            raise ValueError("this only works on a Legion")
+        if not a:
+            o = lighting.overview()
+            if as_json:
+                print(json.dumps(o))
+                return 0
+            if o["error"]:
+                raise ValueError(o["error"])
+            for l in o["looks"]:
+                print(f"{'*' if l['key'] == o['current'] else ' '} {l['key']:<16}{l['label']} ({l['effect']})")
+            if o["now"].get("error"):
+                print("\nProblem:", o["now"]["error"])
+            elif o["now"].get("instead"):
+                print("\nShowing now:", lighting.label(o["now"]["instead"]).lower())
+            return 0
+        if a[0] == "edit" and len(a) > 2:
+            lighting.edit(a[1], lighting.parse(a[2:]))
+        elif a[0] == "new" and len(a) in (2, 3):
+            lighting.create(*a[1:])
+        elif a[0] == "delete" and len(a) == 2:
+            lighting.delete(a[1])
+        elif len(a) == 1 and a[0] not in ("edit", "new", "delete"):
+            look = lighting.pick(a[0])
+            if not as_json:
+                print("Look:", lighting.label(look))
+                return 0
+        else:
+            raise ValueError("see laptopctl --help")
+    except (OSError, ValueError) as e:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(e)}))
+        else:
+            print("Not changed:", e, file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": True}) if as_json else "Done.")
+    return 0
+
+
 def transfer():
     """Checkup's copies of the Legion extras -> the ones in this package. Settings are kept, the old files backed up."""
     if os.geteuid() == 0 and not ROOT:
@@ -226,12 +349,8 @@ def transfer():
         problem = user_systemctl("enable", "--now", FN_UNIT)
         if problem:
             problems.append("the Lenovo keys didn't start: " + problem)
-    if os.path.isdir(f"{HOME}/.local/share/plasma/plasmoids/{OLD_WIDGET}"):
-        try:
-            subprocess.run(["kpackagetool6", "-t", "Plasma/Applet", "-r", OLD_WIDGET], capture_output=True, timeout=30)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            print("Couldn't remove the old Webcam Switch widget:", e, file=sys.stderr)
-    problem = transfer_session()
+    remove_widget(OLD_WIDGET)
+    problem = transfer_session() or transfer_light()
     if problem:
         problems.append(problem)
     for p in problems:
@@ -239,7 +358,11 @@ def transfer():
     if problems:
         return 1
     print("Done. Laptop Control now runs everything the Legion needs: legion-system, legion-session, the GPU tools, the camera\n"
-          "switch, RTX HDMI audio, the keyboard filter and the Lenovo keys.")
+          "switch, RTX HDMI audio, the keyboard filter, the Lenovo keys and the keyboard lighting.")
+    extra = unneeded()
+    if extra:
+        print("Laptop Control doesn't need these, and no other package does. If you don't use them yourself:\n"
+              "  sudo pacman -Rns", *extra)
     return 0
 
 
@@ -391,6 +514,8 @@ def main(argv):
         return change(a[1], a[2] == "on", as_json)
     if a[0] == "filter-ms" and len(a) == 2 and a[1].isdigit():
         return change("filter_ms", int(a[1]), as_json)
+    if a[0] == "light":
+        return light(a[1:], as_json)
     if a == ["transfer"]:
         return transfer()
     if a == ["check"]:

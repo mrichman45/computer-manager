@@ -13,8 +13,6 @@
 #      on the other GPU once no game is running (was the steam-power-watch service)
 #   6. app menu: when a game or emulator is installed, updated or removed, runs gpu-app --auto
 #      so it starts on the right GPU (was gpu-app-auto.path)
-#   7. keyboard lighting: runs OpenRGB (kept away from the RTX) and keyfx on top, and starts
-#      them again if either stops (were the openrgb-server and keyfx services)
 grep -qi legion "${LAPTOP_CONTROL_DMI:-/sys/class/dmi/id/product_version}" 2>/dev/null || { echo "legion-session: this only works on a Legion" >&2; exit 1; }
 PCI="pci-0000_00_1f.3"
 SPEAKERS="alsa_output.$PCI.analog-stereo"
@@ -33,8 +31,6 @@ UPDATE_DAYS=7
 HEAL_CONFIGS=yes                                     # no = never write audio configs back
 STEAM_WATCH=yes                                      # no = never restart Steam when the charger changes
 MENU_WATCH=yes                                       # no = don't re-run gpu-app --auto when the app menu changes
-KEYBOARD=yes                                         # no = don't run the keyboard lighting (OpenRGB + keyfx)
-KB_PAUSE="${XDG_RUNTIME_DIR:-/tmp}/keyfx-paused"     # while this file exists, OpenRGB and keyfx aren't restarted
 # Your own values go here, not above: an update replaces this script
 [[ -r $HOME/.config/laptop-control/legion-session.conf ]] && . "$HOME/.config/laptop-control/legion-session.conf"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/legion-session"
@@ -388,30 +384,6 @@ menu_watch() {
   done
 }
 
-# ---------- 7. keyboard lighting (were the openrgb-server and keyfx services) ----------
-# Both run as transient units with their old names, so systemctl --user status/stop keyfx still work.
-# OpenRGB keeps its sandbox: the NVIDIA device files are hidden, or it holds the RTX awake.
-keyboard_loop() {
-  command -v openrgb >/dev/null && [[ -x $HOME/.local/bin/keyfx ]] || { log "keyboard lighting: openrgb or keyfx missing, not started"; return 0; }
-  while true; do
-    [[ -e $KB_PAUSE ]] && { sleep 5; continue; }      # paused: leave both alone (keyfx test, the OpenRGB app)
-    if ! systemctl --user is-active -q openrgb-server.service; then
-      systemctl --user stop keyfx.service 2>/dev/null     # keyfx connects again to the new server
-      systemd-run --user --collect --quiet --unit=openrgb-server \
-        --description="OpenRGB server (keyboard lighting backend, started by legion-session)" \
-        -p "InaccessiblePaths=-/dev/nvidia0 -/dev/nvidiactl -/dev/nvidia-modeset -/dev/nvidia-uvm -/dev/nvidia-uvm-tools" \
-        /usr/bin/openrgb --server >/dev/null 2>&1 && log "started OpenRGB"
-      sleep 3
-    fi
-    if ! systemctl --user is-active -q keyfx.service; then
-      systemd-run --user --collect --quiet --unit=keyfx \
-        --description="keyfx keyboard lighting (started by legion-session)" \
-        "$HOME/.local/bin/keyfx" run >/dev/null 2>&1 && log "started keyfx"
-    fi
-    sleep 5
-  done
-}
-
 # ---------- 4. self-repair: put back missing audio configs ----------
 # Only writes a file that's missing (your edits are kept); a file renamed to .off counts as "off on purpose".
 PWC="$HOME/.config/pipewire/pipewire.conf.d"
@@ -542,6 +514,5 @@ ensure_configs
 [[ -f $MIC_OFF ]] && { pactl suspend-source "$BUILTIN_MIC" 0 2>/dev/null; rm -f "$MIC_OFF"; }   # fresh start: mic on
 [[ $STEAM_WATCH == yes ]] && steam_watch &
 [[ $MENU_WATCH == yes ]] && menu_watch &
-[[ $KEYBOARD == yes ]] && keyboard_loop &
 update_loop &
 audio_loop          # if PipeWire restarts, this ends and systemd restarts the whole service

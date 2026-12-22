@@ -13,7 +13,7 @@ of Lenovo's "Lenovo Hotkeys" app.
   Fn+F10    touchpad: the firmware switches it and says "on" or "off"; KDE's own switch follows
   Caps Lock / Num Lock: shows on or off (read from the keyboard's lights)
 
-Fn+Space, Fn+F9, Fn+F11 and Fn+F12 belong to keyfx (the keyboard-lighting service, 2026-12-07),
+Fn+Space, Fn+F9, Fn+F11 and Fn+F12 belong to keyboard-light (keyfx until 0.7.0),
 so they're left alone here: one owner per key.
 
 Fn+R, Fn+Esc, Fn+PrtSc and Fn+N arrive on the "Legion WMI hotkeys" input device
@@ -38,7 +38,7 @@ KEYCODES = {KEY_MICMUTE: "micmute", KEY_RFKILL: "airplane", KEY_TOUCHPAD_TOGGLE:
             KEY_TOUCHPAD_ON: "touchpad-on", KEY_TOUCHPAD_OFF: "touchpad-off"}
 EV_KEY, EV_MSC, MSC_SCAN = 1, 4, 4
 FMT = "llHHi"; SIZE = struct.calcsize(FMT)
-# Fn+Space (0x25) and Fn+F9 (0x01) arrive here too but belong to keyfx
+# Fn+Space (0x25) and Fn+F9 (0x01) arrive here too but belong to keyboard-light
 ACTIONS = {0x10: "refresh", 0x02: "fnlock", 0x2D: "snip", 0x2A: "info"}
 MODES = {"quiet": ("power-profile-power-saver-symbolic", "Quiet mode (blue)"),
          "low-power": ("power-profile-power-saver-symbolic", "Quiet mode (blue)"),

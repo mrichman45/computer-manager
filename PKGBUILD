@@ -1,15 +1,15 @@
 # Build from this checkout:  makepkg -si
 pkgname=laptop-control
-pkgver=0.6.0
+pkgver=0.7.0
 pkgrel=1
-pkgdesc="Lenovo Vantage replacement for the Legion Pro 7 16IRX8H and V14 G5 IRL: power modes, fans, charging, overdrive, key and touchpad switches, graphics mode; app and Plasma widget"
+pkgdesc="Lenovo Vantage replacement for the Legion Pro 7 16IRX8H and V14 G5 IRL: power modes, fans, charging, overdrive, keyboard lighting, key and touchpad switches, graphics mode; app and Plasma widget"
 arch=(any)
 url="https://github.com/mrichman45/laptop-control"
 license=(GPL-3.0-or-later)
 depends=(python systemd glib2 plasma-workspace qt6-declarative kirigami qqc2-desktop-style)
 optdepends=('hunspell-en_us: Legion keyboard filter, spelling check for badly worn keys'
             'jq: Legion, headset switching (with libpulse, libnotify and kdialog)'
-            'libpulse: Legion, headset switching'
+            'libpulse: Legion, headset switching and the music visualizer'
             'libnotify: Legion, notices'
             'kdialog: Legion, weekly update reminder'
             'nvidia-prime: Legion, games on the RTX'

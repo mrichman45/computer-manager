@@ -1,0 +1,655 @@
+#!/usr/bin/env python3
+"""keyboard-light: the Legion Pro 7 16IRX8H's per-key lighting, straight to the keyboard over USB. No OpenRGB, no
+keyfx, nothing to install: Python's standard library only.
+
+  keyboard-light run      the lighting (laptop-control-light.service)
+  keyboard-light check    find the keyboard and say what it answers; changes nothing
+  keyboard-light demo     every effect for 4 seconds (switch the lighting off first)
+
+Effects, a glow or ripple on keys you type, looks for battery and games: see lighting.py for the settings file. It also
+does what Fn+Space, Fn+F9, Fn+F11 and Fn+F12 are set to, and keeps KDE's Keyboard Backlight slider in step with
+Fn+Up/Down. The other Fn keys are legion-fn's.
+
+The keyboard is an ITE 048d:c988. Its lighting takes 960-byte feature reports with ID 7. The commands and the table of
+lights come from OpenRGB's LenovoUSBController_Gen7_8 (GPL-2.0-or-later), checked against LenovoLegionToolkit."""
+import array, cmath, colorsys, fcntl, glob, json, math, os, re, select, signal, struct, subprocess, sys, threading, time
+LIB = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control")
+sys.path.insert(0, LIB)
+sys.dont_write_bytecode = True
+import lighting
+
+SYS, DEV = os.environ.get("LAPTOP_CONTROL_SYS", "/sys"), os.environ.get("LAPTOP_CONTROL_DEV", "/dev")
+FPS = 30
+KEYBOARD = (0x048D, 0xC988)
+
+# ---------- the keyboard's lights ----------
+
+# (light, Linux key code) in rows of the grid of 20 columns; None = nothing there. The Fn key sends no code.
+_, FN = None, 0
+GRID = [
+    [(0x01, 1), (0x02, 59), (0x03, 60), (0x04, 61), (0x05, 62), (0x06, 63), (0x07, 64), (0x08, 65), (0x09, 66), (0x0A, 67),
+     (0x0B, 68), (0x0C, 87), (0x0D, 88), (0x0E, 110), (0x0F, 99), (0x10, 111), (0x11, 102), (0x12, 107), (0x13, 104), (0x14, 109)],
+    [(0x16, 41), (0x17, 2), (0x18, 3), (0x19, 4), (0x1A, 5), (0x1B, 6), (0x1C, 7), (0x1D, 8), (0x1E, 9), (0x1F, 10), _,
+     (0x20, 11), (0x21, 12), (0x22, 13), (0x38, 14), _, (0x26, 69), (0x27, 98), (0x28, 55), (0x29, 74)],
+    [(0x40, 15), (0x42, 16), (0x43, 17), (0x44, 18), _, (0x45, 19), (0x46, 20), (0x47, 21), (0x48, 22), (0x49, 23), (0x4A, 24),
+     (0x4B, 25), (0x4C, 26), (0x4D, 27), _, (0x4E, 43), (0x4F, 71), (0x50, 72), (0x51, 73), _],
+    [(0x55, 58), (0x6D, 30), _, (0x6E, 31), (0x58, 32), (0x59, 33), (0x5A, 34), (0x71, 35), (0x72, 36), (0x5B, 37), (0x5C, 38),
+     (0x5D, 39), _, (0x5F, 40), (0x77, 28), _, (0x79, 75), (0x7B, 76), (0x7C, 77), (0x68, 78)],
+    [(0x6A, 42), _, (0x82, 44), (0x83, 45), (0x6F, 46), _, (0x70, 47), (0x87, 48), (0x88, 49), (0x73, 50), (0x74, 51), (0x75, 52),
+     (0x76, 53), _, (0x8D, 54), _, (0x8E, 79), (0x90, 80), (0x92, 81), _],
+    [(0x7F, 29), (0x80, FN), (0x96, 125), (0x97, 56), (0x98, 57), _, _, _, _, _, (0x9A, 100), (0x9B, 97), _, (0x9D, 103), _, _,
+     (0xA3, 82), _, (0xA5, 83), (0xA7, 96)],
+    [_, _, _, _, _, _, _, _, _, _, _, _, (0x9C, 105), (0x9F, 108), _, (0xA1, 106), _, _, _, _],
+]
+STRIP = range(0xF5, 0xFF)                                # the light strip along the front
+
+LIGHTS, POS, KEY_LIGHT = [], [], {}
+for _y, _row in enumerate(GRID):
+    for _x, _k in enumerate(_row):
+        if _k:
+            if _k[1]:
+                KEY_LIGHT[_k[1]] = len(LIGHTS)
+            LIGHTS.append(_k[0])
+            POS.append(((_x + 0.5) / 20, (_y + 0.5) / 7 * 0.9))
+for _i, _k in enumerate(STRIP):
+    LIGHTS.append(0x100 | _k)
+    POS.append(((_i + 0.5) / len(STRIP), 1.0))
+
+SIZE = 960
+COLORS, SWITCH_PROFILE, GET_PROFILE_ID, SAVE_PROFILE, GET_PROFILE, SET_DIRECT = 0xA1, 0xC8, 0xCA, 0xCB, 0xCC, 0xD0
+DIRECT_EFFECT = 0x0D
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def read(path, mode="r"):
+    try:
+        with open(path, mode) as f:
+            return f.read()
+    except OSError:
+        return b"" if "b" in mode else ""
+
+
+def find_keyboard():
+    """/dev/hidrawN of the keyboard's lighting: vendor page 0xFF89, usage 7, in its report descriptor."""
+    for d in sorted(glob.glob(f"{SYS}/class/hidraw/hidraw*")):
+        m = re.search(r"^HID_ID=\w+:(\w+):(\w+)$", read(f"{d}/device/uevent"), re.M)
+        if m and (int(m[1], 16), int(m[2], 16)) == KEYBOARD and b"\x06\x89\xff\x09\x07" in read(f"{d}/device/report_descriptor", "rb"):
+            return f"{DEV}/{os.path.basename(d)}"
+    return None
+
+
+class Keyboard:
+    """OSError from any call: the keyboard is gone (or asleep); open it again."""
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
+        try:
+            self.profile = self.profile_id() or 1        # the firmware's own profile that was on; Fn+Space moves away from it
+        except OSError:
+            self.close()
+            raise
+
+    def close(self):
+        if self.fd >= 0:
+            os.close(self.fd)
+        self.fd = -1
+
+    def feature(self, nr, buf):
+        fcntl.ioctl(self.fd, 0xC0004800 | SIZE << 16 | nr, buf, True)
+        return buf
+
+    def send(self, *head):
+        """command, then its bytes"""
+        buf = bytearray(SIZE)
+        buf[:4 + len(head) - 1] = bytes((7, head[0], 0xC0, 0x03, *head[1:]))
+        self.feature(0x06, buf)
+
+    def ask(self, *head):
+        self.send(*head)
+        buf = bytearray(SIZE)
+        buf[0] = 7
+        return self.feature(0x07, buf)
+
+    def profile_id(self):
+        return self.ask(GET_PROFILE_ID)[4]
+
+    def is_direct(self):
+        """Does the profile's stored effect say "colours come from a program" for every light?"""
+        r = self.ask(GET_PROFILE, self.profile)
+        lights, i = set(), 7
+        try:
+            while r[i]:
+                n = r[i + 1]
+                settings = {r[i + 2 + 2 * k]: r[i + 3 + 2 * k] for k in range(n)}
+                i += 2 + 2 * n
+                i += 1 + 3 * r[i]
+                n = r[i]
+                if settings.get(1) == DIRECT_EFFECT:
+                    lights.update(r[i + 1 + 2 * k] | r[i + 2 + 2 * k] << 8 for k in range(n))
+                i += 1 + 2 * n
+        except IndexError:
+            return False
+        return lights >= set(LIGHTS)
+
+    def take_over(self):
+        """Colours come from here from now on. The profile is only written if it isn't set for that yet (it's stored in
+        the keyboard), and only the one that was on: the others keep what's in them."""
+        if self.profile_id() != self.profile:            # Fn+Space went to the next stored profile: back
+            self.send(SWITCH_PROFILE, self.profile)
+            time.sleep(0.1)
+            self.profile = self.profile_id() or self.profile
+        if not self.is_direct():
+            log(f"setting the keyboard's profile {self.profile} to take its colours from a program")
+            self.send(SET_DIRECT, 1, self.profile)
+            body = [self.profile, 1, 1, 1, 6, 1, DIRECT_EFFECT, 2, 0, 3, 0, 4, 3, 5, 2, 6, 0, 1, 0, 0, 0, len(LIGHTS)]
+            for l in LIGHTS:
+                body += [l & 0xFF, l >> 8]
+            buf = bytearray(SIZE)
+            buf[:4 + len(body)] = bytes((7, SAVE_PROFILE, (4 + len(body)) & 0xFF, 0x03, *body))
+            self.feature(0x06, buf)
+        self.send(SET_DIRECT, 1, self.profile)
+
+    def show(self, colors):
+        buf = bytearray(SIZE)
+        buf[:4] = bytes((7, COLORS, 0xC0, 0x03))
+        i = 4
+        for l, (r, g, b) in zip(LIGHTS, colors):
+            buf[i:i + 5] = bytes((l & 0xFF, l >> 8, r, g, b))
+            i += 5
+        self.feature(0x06, buf)
+
+
+# ---------- sound, for the visualizer ----------
+
+def twiddles(n):
+    out = {}
+    while n > 1:
+        out[n] = [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)]
+        n //= 2
+    return out
+
+
+def fft(x, tw):
+    n = len(x)
+    if n == 1:
+        return x
+    a, b = fft(x[::2], tw), [w * v for w, v in zip(tw[n], fft(x[1::2], tw))]
+    return [p + q for p, q in zip(a, b)] + [p - q for p, q in zip(a, b)]
+
+
+class Spectrum:
+    """How loud each band is, 0 to 1, from samples as they come in."""
+    RATE, N = 22050, 1024
+
+    def __init__(self, bands):
+        self.levels, self.peak = [0.0] * bands, 1e-3
+        edges = [40 * (10500 / 40) ** (i / bands) * self.N / self.RATE for i in range(bands + 1)]
+        self.bins = [(math.ceil(a), max(math.ceil(b), math.ceil(a) + 1)) for a, b in zip(edges, edges[1:])]
+        self.window = [0.5 - 0.5 * math.cos(2 * math.pi * i / (self.N - 1)) for i in range(self.N)]
+        self.tw, self.buf = twiddles(self.N), [0.0] * self.N
+
+    def add(self, samples):
+        self.buf = (self.buf + [s / 32768 for s in samples])[-self.N:]
+        spec = [abs(v) for v in fft([s * w for s, w in zip(self.buf, self.window)], self.tw)[:self.N // 2]]
+        n = max(1, len(self.bins) - 1)
+        lv = [sum(spec[a:b]) / (b - a) * (1 + 2 * i / n) for i, (a, b) in enumerate(self.bins)]       # treble is quieter
+        self.peak = max(self.peak * 0.99, max(lv), 1e-3)
+        self.levels = [max((v / self.peak) ** 0.7, old * 0.72) for v, old in zip(lv, self.levels)]
+
+
+class Sound(threading.Thread):
+    """Listens to what the speakers or headset play."""
+    def __init__(self, bands):
+        super().__init__(daemon=True)
+        self.spectrum, self.over, self.proc = Spectrum(bands), False, None
+
+    def run(self):
+        while not self.over:
+            try:
+                self.proc = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", "--raw", "--format=s16le", f"--rate={Spectrum.RATE}",
+                                              "--channels=1", "--latency-msec=20"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except OSError:
+                log("parec (package libpulse) is missing, so the visualizer stays still")
+                return
+            with self.proc:
+                while not self.over:
+                    data = self.proc.stdout.read(Spectrum.RATE // FPS * 2)
+                    if len(data) < 2 or len(data) % 2:
+                        break
+                    self.spectrum.add(array.array("h", data))
+                self.proc.kill()
+            if not self.over:
+                time.sleep(2)                            # PipeWire restarted, or the output changed
+
+    def stop(self):
+        self.over = True
+        if self.proc:
+            self.proc.kill()
+
+
+# ---------- the effects ----------
+
+def rgb(text, fallback=(255, 255, 255)):
+    try:
+        t = str(text).lstrip("#")
+        return tuple(int(t[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return fallback
+
+
+def number(look, key):
+    try:
+        return float(look.get(key, lighting.BASE[key]))
+    except (TypeError, ValueError):
+        return lighting.BASE[key]
+
+
+def hsv(h, s=1.0, v=1.0):
+    return tuple(c * 255 for c in colorsys.hsv_to_rgb(h % 1.0, s, v))
+
+
+def mix(a, b, t):
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+
+
+class Effects:
+    COLUMNS = 20
+
+    def __init__(self):
+        self.pulses = []                                 # (light, time, colour) of keys still fading
+        self.sound = None
+
+    def press(self, light, now, look):
+        c = look.get("reactive_color")
+        self.pulses.append((light, now, hsv(now * 0.37) if c == "rainbow" else rgb(c)))
+        self.pulses = self.pulses[-32:]
+
+    def moving(self, look):
+        return bool(self.pulses) or look.get("effect") not in ("static", "off")
+
+    def quiet(self):
+        if self.sound:
+            self.sound.stop()
+        self.sound = None
+
+    def frame(self, look, t):
+        effect, speed, bright = look.get("effect"), number(look, "speed"), max(0.0, min(1.0, number(look, "brightness")))
+        c1, c2 = rgb(look.get("color")), rgb(look.get("color2"), (0, 0, 0))
+        if effect != "visualizer":
+            self.quiet()
+        if effect == "off":
+            out = [(0, 0, 0)] * len(LIGHTS)
+        elif effect == "breathing":
+            out = [mix(c2, c1, (math.sin(t * speed * math.pi / 2) + 1) / 2)] * len(LIGHTS)
+        elif effect == "colorshift":
+            out = [hsv(t * speed / 12)] * len(LIGHTS)
+        elif effect == "rainbow":
+            out = [hsv(x * 0.8 - t * speed / 4) for x, _ in POS]
+        elif effect == "wave":
+            h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in c1))
+            out = [hsv(h + 0.12 * math.sin((x * 2 - t * speed * 0.8) * math.pi), s, v or 1) for x, _ in POS]
+        elif effect == "visualizer":
+            if not self.sound:
+                self.sound = Sound(self.COLUMNS)
+                self.sound.start()
+            lv, dim = self.sound.spectrum.levels, mix((0, 0, 0), c1, 0.08)
+            out = [hsv(0.33 * y) if 1 - y <= lv[int(x * self.COLUMNS)] - 0.001 else dim for x, y in POS]
+        else:
+            out = [c1] * len(LIGHTS)
+
+        mode, fade = look.get("reactive"), max(0.05, number(look, "fade"))
+        life = fade * (2.5 if mode == "ripple" else 1)
+        self.pulses = [p for p in self.pulses if t - p[1] < life] if mode in ("glow", "ripple") else []
+        if self.pulses:
+            out = list(out)
+        for light, since, color in self.pulses:
+            age = max(0.0, t - since)
+            if mode == "ripple":
+                (cx, cy), r, k = POS[light], age / fade * 0.35, 1 - age / life
+                for i, (x, y) in enumerate(POS):
+                    d = abs(math.hypot((x - cx) * 2.2, y - cy) - r)
+                    if d < 0.08:
+                        out[i] = mix(out[i], color, k * (1 - d / 0.08))
+            if age < fade:
+                out[light] = mix(out[light], color, 1 - age / fade)
+        return [tuple(max(0, min(255, int(c * bright))) for c in p) for p in out]
+
+
+# ---------- what's going on: charger, game, KDE's slider ----------
+
+def on_battery():
+    for d in glob.glob(f"{SYS}/class/power_supply/*"):
+        if read(f"{d}/type").strip() == "Mains":
+            return read(f"{d}/online").strip() == "0"
+    return False
+
+
+def steam_game():
+    """The AppID of a running Steam game: Steam starts each one through a process with AppId=N."""
+    for c in glob.glob("/proc/[0-9]*/cmdline"):
+        raw = read(c, "rb")
+        if b"AppId=" in raw and (b"SteamLaunch" in raw or b"reaper" in raw):
+            m = re.search(rb"AppId=(\d+)", raw)
+            if m and int(m[1]):
+                return int(m[1])
+    return None
+
+
+def kde_level():
+    """KDE's Keyboard Backlight slider: (step, highest) or None"""
+    for d in glob.glob(f"{SYS}/class/leds/*kbd_backlight"):
+        a, b = read(f"{d}/brightness").strip(), read(f"{d}/max_brightness").strip()
+        if a.isdigit() and b.isdigit() and int(b):
+            return int(a), int(b)
+    return None
+
+
+# ---------- the keys ----------
+
+EVENT = struct.Struct("llHHi")
+EV_KEY, EV_MSC, MSC_SCAN = 1, 4, 4
+HOTKEYS = "Legion WMI hotkeys"
+FN_LEVEL = {24: 0, 25: 1, 26: 2, 38: 2}                  # Fn+Up/Down: the keyboard's new step; 38 = up, but already highest
+FN_SPACE = range(32, 38)                                 # Fn+Space: the stored profile the keyboard went to
+KEY_TAB, KEY_LEFTCTRL, KEY_LEFTALT, KEY_CALC, KEY_A, KEY_SPACE = 15, 29, 56, 140, 30, 57
+
+
+def call(*cmd):
+    try:
+        subprocess.run(cmd, capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as e:
+        log("failed:", cmd[0], e)
+
+
+def launch(*cmd):
+    """In its own unit, so it doesn't end with this service."""
+    call("systemd-run", "--user", "--collect", "--quiet", "--", *cmd)
+
+
+def set_kde_slider(step):
+    call("gdbus", "call", "--session", "--dest", "org.kde.Solid.PowerManagement",
+         "--object-path", "/org/kde/Solid/PowerManagement/Actions/KeyboardBrightnessControl",
+         "--method", "org.kde.Solid.PowerManagement.Actions.KeyboardBrightnessControl.setKeyboardBrightness", str(step))
+
+
+def fn_action(action, note=""):
+    if action in ("next-look", "prev-look"):
+        try:
+            lighting.osd(f"Keyboard: {lighting.label(lighting.pick(action[:4]))}{note}")
+        except (OSError, ValueError) as e:
+            log("can't change the look:", e)
+    elif action in ("app", "launcher"):                  # keyfx's launcher of tiles is gone
+        launch("laptop-control")
+    elif action == "overview":
+        call("gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", "/component/kwin",
+             "--method", "org.kde.kglobalaccel.Component.invokeShortcut", "Overview")
+    elif action == "calculator":
+        launch("kcalc")
+    elif action.startswith("command:"):
+        launch("sh", "-c", action[len("command:"):])
+
+
+class Keys:
+    """The built-in keyboard (for the glow, Fn+F11 and Fn+F12) and Lenovo's own keys. Nothing typed is kept or logged."""
+    def __init__(self):
+        self.fds, self.down, self.next_look, self.warned = {}, {}, 0.0, set()
+
+    def open(self):
+        if time.monotonic() < self.next_look:
+            return
+        self.next_look = time.monotonic() + 5
+        for d in glob.glob(f"{SYS}/class/input/event*"):
+            path = f"{DEV}/input/{os.path.basename(d)}"
+            if any(path == p for p, _ in self.fds.values()):
+                continue
+            hot = read(f"{d}/device/name").strip() == HOTKEYS
+            if not hot:
+                ids = tuple(int(read(f"{d}/device/id/{n}").strip() or "0", 16) for n in ("vendor", "product"))
+                words = read(f"{d}/device/capabilities/key").split()
+                low = int(words[-1], 16) if words else 0
+                if ids != KEYBOARD or not (low >> KEY_A & 1 and low >> KEY_SPACE & 1):
+                    continue
+            try:
+                self.fds[os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)] = (path, hot)
+                self.warned.discard(path)
+            except OSError as e:
+                if path not in self.warned:
+                    log(f"can't read {path}: {e.strerror}")
+                self.warned.add(path)
+
+    def events(self, fd):
+        """[("light", n), ("fn", key), ("level", step)]"""
+        hot = self.fds[fd][1]
+        try:
+            data = os.read(fd, EVENT.size * 64)
+        except BlockingIOError:
+            return []
+        except OSError:
+            data = b""
+        if not data:                                     # gone, e.g. after sleep; open() finds it again
+            os.close(fd)
+            del self.fds[fd]
+            self.down.clear()
+            return []
+        out = []
+        for s, us, kind, code, value in EVENT.iter_unpack(data[:len(data) // EVENT.size * EVENT.size]):
+            if kind == EV_MSC and code == MSC_SCAN:
+                if hot and value in FN_LEVEL:
+                    out.append(("level", FN_LEVEL[value]))
+                elif hot and (value == 1 or value in FN_SPACE):
+                    out.append(("fn", "f9" if value == 1 else "space"))
+            elif kind == EV_KEY and value == 0:
+                self.down.pop(code, None)
+            elif kind == EV_KEY and value == 1 and not hot:
+                t = self.down[code] = s + us / 1e6
+                if code == KEY_CALC:
+                    out.append(("fn", "f12"))
+                # Fn+F11 sends Ctrl, Alt and Tab within 2 ms. Nobody types Ctrl+Alt+Tab that fast, so a typed one is left alone
+                elif code == KEY_TAB and all(abs(t - self.down.get(k, 0)) < 0.01 for k in (KEY_LEFTCTRL, KEY_LEFTALT)):
+                    out.append(("fn", "f11"))
+                if code in KEY_LIGHT:
+                    out.append(("light", KEY_LIGHT[code]))
+        return out
+
+
+# ---------- putting it together ----------
+
+class Service:
+    def __init__(self):
+        self.kb, self.keys, self.effects = None, Keys(), Effects()
+        self.data, self.stamp, self.look, self.last, self.state = {}, None, dict(lighting.BASE), None, None
+        self.hw_level, self.checked, self.game, self.battery, self.error = None, 0.0, None, False, ""
+        self.retry, self.again, self.asleep = 0.0, 0.0, self.sleep_clock()
+
+    @staticmethod
+    def sleep_clock():
+        """How long the laptop has slept since it started."""
+        return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+
+    def settings(self):
+        """The two files at once when they change; the charger and the game every 2 seconds."""
+        stamp = tuple(os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in (lighting.CONFIG, lighting.CURRENT))
+        now = time.monotonic()
+        if stamp == self.stamp and now - self.checked < 2:
+            return
+        if stamp != self.stamp:
+            try:
+                self.data, self.error = lighting.load(), ""
+            except (OSError, ValueError) as e:
+                self.error = f"keyboard.toml has a mistake in it: {e}"          # go on with the last good settings
+                log(self.error)
+            self.stamp = tuple(os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in (lighting.CONFIG, lighting.CURRENT))
+        self.checked, self.battery = now, on_battery()
+        self.game = steam_game() if self.data.get("game") or self.data.get("games") else None
+        name = lighting.picked()
+        look = lighting.in_force(self.data, name, self.battery, self.game)
+        if look != self.look:
+            log(f"look: {name}, {look['effect']}" + (f", game {self.game}" if self.game else "") + (", on battery" if self.battery else ""))
+        self.look = look
+        self.tell()
+
+    def why(self):
+        """What's shown instead of the picked look"""
+        if self.game is not None:
+            return "game"
+        return "battery" if self.battery and lighting.picked() == "auto" and self.data.get("battery") else ""
+
+    def tell(self):
+        """For the app and laptopctl."""
+        problem = self.error or ("" if self.kb else "can't reach the keyboard's lighting")
+        state = {"instead": self.why(), "game": self.game, "error": problem}
+        if state != self.state:
+            self.state = state
+            try:
+                lighting.replace(lighting.STATE, json.dumps(state))
+            except OSError as e:
+                log("can't write", lighting.STATE, e)
+
+    def connect(self):
+        now = time.monotonic()
+        if self.kb or now < self.retry:
+            return
+        self.retry = now + 5
+        path = find_keyboard()
+        try:
+            if not path:
+                raise OSError(None, "this laptop has no ITE 048d:c988 keyboard, or it isn't there yet")
+            self.kb = Keyboard(path)
+            self.kb.take_over()
+            log(f"keyboard: {path}, {len(LIGHTS)} lights, profile {self.kb.profile}")
+        except OSError as e:
+            self.lost(e)
+        self.last = None
+        self.tell()
+
+    def lost(self, e):
+        text = f"no keyboard lighting: {e.strerror or e}"
+        if text != getattr(self, "said", ""):
+            log(text)
+        self.said = text
+        if self.kb:
+            self.kb.close()
+        self.kb = None
+
+    def reclaim(self):
+        try:
+            if self.kb:
+                self.kb.take_over()
+        except OSError as e:
+            self.lost(e)
+        self.last = None
+
+    def dimmed(self):
+        """KDE's slider dims on top of the look. Fn+Up/Down change the keyboard's own brightness and the slider moves
+        with them, so a slider at that step means: nothing more to dim."""
+        level = kde_level() if self.look.get("follow_kde", True) else None
+        if not level:
+            return self.look
+        k = min(1.0, level[0] / self.hw_level) if self.hw_level else level[0] / level[1]
+        return {**self.look, "brightness": number(self.look, "brightness") * k}
+
+    def key(self, what, value, now):
+        if what == "light":
+            if self.look.get("reactive") in ("glow", "ripple"):
+                self.effects.press(value, now, self.look)
+        elif what == "level":
+            self.hw_level = value
+            threading.Thread(target=set_kde_slider, args=(value,), daemon=True).start()
+        else:
+            if value == "space":                         # the keyboard went to another stored profile: take it back
+                self.reclaim()
+                self.again = now + 0.5
+            action = str({"space": "next-look", "f9": "app", "f11": "overview", "f12": "off", **lighting.section(self.data, "fn")}[value])
+            note = " (after the game)" if self.game is not None else ""
+            threading.Thread(target=fn_action, args=(action, note), daemon=True).start()
+
+    def step(self):
+        """One picture, then wait for the next one or a key."""
+        self.settings()
+        self.connect()
+        self.keys.open()
+        now, slept = time.monotonic(), self.sleep_clock()
+        if slept - self.asleep > 1 or 0 < self.again < now:       # after sleep the keyboard may be back at its own effect
+            self.again = now + 2 if slept - self.asleep > 1 else 0.0
+            self.reclaim()
+        self.asleep = slept
+        look = self.dimmed()
+        if self.kb:
+            colors = self.effects.frame(look, now)
+            if colors != self.last:
+                try:
+                    self.kb.show(colors)
+                    self.last = colors
+                except OSError as e:
+                    self.lost(e)
+                    self.retry = now + 1
+                    self.tell()
+        else:
+            self.effects.quiet()
+        wait = 0.5
+        if self.kb and self.effects.moving(look) and number(look, "brightness") > 0:
+            wait = max(0.0, 1 / FPS - (time.monotonic() - now))
+        for fd in select.select(list(self.keys.fds), [], [], wait)[0]:
+            for what, value in self.keys.events(fd):
+                self.key(what, value, time.monotonic())
+
+    def run(self):
+        if not os.path.exists(lighting.CONFIG):
+            lighting.replace(lighting.CONFIG, lighting.DEFAULT_CONFIG)
+        try:
+            while True:
+                self.step()
+        finally:                                         # the last colours stay on
+            self.effects.quiet()
+            try:
+                os.unlink(lighting.STATE)
+            except OSError:
+                pass
+
+
+def check():
+    path = find_keyboard()
+    if not path:
+        print("The keyboard's lighting (ITE 048d:c988) isn't here.")
+        return 1
+    try:
+        kb = Keyboard(path)
+        print(f"{path}: {len(LIGHTS)} lights, stored profile {kb.profile}, "
+              + ("ready for colours from a program" if kb.is_direct() else "showing an effect of its own"))
+    except OSError as e:
+        print(f"{path}: {e.strerror}" + (". Run laptopctl transfer, or log in again" if isinstance(e, PermissionError) else ""))
+        return 1
+    return 0
+
+
+def demo():
+    path = find_keyboard()
+    if not path:
+        return check()
+    kb, fx = Keyboard(path), Effects()
+    kb.take_over()
+    for name, label in lighting.EFFECTS.items():
+        print(label, flush=True)
+        end, press = time.monotonic() + 4, 0.0
+        look = {**lighting.BASE, "effect": name, "reactive": "ripple"}
+        while (now := time.monotonic()) < end:
+            if now > press:
+                fx.press(KEY_LIGHT[34], now, look)       # a ripple from G every second
+                press = now + 1
+            kb.show(fx.frame(look, now))
+            time.sleep(1 / FPS)
+    fx.quiet()
+    return 0
+
+
+if __name__ == "__main__":
+    if "legion" not in read(os.environ.get("LAPTOP_CONTROL_DMI", "/sys/class/dmi/id/product_version")).lower():
+        sys.exit("keyboard-light: this only works on a Legion")
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    what = sys.argv[1] if len(sys.argv) == 2 else ""
+    try:
+        sys.exit({"run": lambda: Service().run(), "check": check, "demo": demo}.get(what, lambda: print(__doc__))())
+    except KeyboardInterrupt:
+        pass

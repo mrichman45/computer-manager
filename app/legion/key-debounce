@@ -15,7 +15,7 @@ from letting go to the next press:
   - Shift, Ctrl, Alt and Meta aren't delayed at all
 
 Left alone: a laptop's built-in keyboard (the touchpad ignores your palm while it is used, and on
-the Legion keyfx reads it for the typing glow and Fn keys; --builtin filters it too), virtual
+the Legion keyboard-light reads it for the typing glow and Fn keys; --builtin filters it too), virtual
 keyboards made by programs, and security keys and barcode scanners, which really do type the
 same character twice within milliseconds.
 

@@ -19,6 +19,11 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   (`moves.py` finds what an old copy set differently). `legion_power` and `legion_session` are their switches.
   `/etc/modules-load.d/legion.conf` is written by the job, not packaged, so the V14 never loads that module.
   `ntfs-autofix.sh` stays in stability-tester (his data drive, not the laptop). `intel-run` too (its step 033).
+- 0.7.0: keyboard lighting without keyfx or OpenRGB (the owner wants as few dependencies as possible: build it in instead).
+  `app/lighting.py` = looks and settings file, `app/legion/keyboard-light` = the engine and USB protocol (ITE 048d:c988, hidraw feature
+  reports, ID 7, 960 bytes; the hidraw node with usage page 0xFF89), run by the user unit `laptop-control-light.service`. It also owns
+  Fn+Space, Fn+F9, Fn+F11, Fn+F12 and Fn+Up/Down; legion-fn has the rest. Only the active stored profile is ever written, once.
+  `lighting.load()` must never create the file: `transfer` has to find keyfx's looks not taken over yet.
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
@@ -47,6 +52,9 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 
 `rtx-hdmi-auto` exists only on the Legion (never in a repo), so transfer leaves `/usr/local/bin/rtx-hdmi-audio` in place
 while it's there.
+
+0.7.0's keyboard lighting is only tested against a simulated keyboard: the reports, taking the profile back after Fn+Space, and
+the lights after sleep.
 
 Legion (0.5.1, 2026-12-22): `transfer` kept his settings; `check` never woke the RTX (0.2.0); overdrive, Windows key,
 camera and full-speed fans work (5600-5700 rpm in Custom, held 40 s, back to Performance); Fn+R works. Fn+Esc's signal

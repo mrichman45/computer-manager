@@ -1,5 +1,5 @@
 [Unit]
-Description=Laptop Control: Legion headsets, Steam's GPU, keyboard lighting (legion-session)
+Description=Laptop Control: Legion headsets, Steam's GPU, update reminder (legion-session)
 After=pipewire-pulse.service plasma-workspace.target
 Wants=pipewire-pulse.service
 

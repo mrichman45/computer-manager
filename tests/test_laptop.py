@@ -1,13 +1,13 @@
 """Laptop Control against a simulated laptop: a sysfs folder whose driver files behave like the 16IRX8H's (BIOS
 KWCN): full-speed fans refused outside Custom mode. The service runs for real, over its socket. No root, no laptop."""
-import contextlib, importlib.machinery, importlib.util, io, json, lzma, os, shutil, subprocess, struct, sys, tempfile, threading, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, lzma, math, os, shutil, subprocess, struct, sys, tempfile, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(os.path.dirname(HERE), "app")
 TMP = tempfile.mkdtemp(prefix="legion-test-")
 os.environ.update(LAPTOP_CONTROL_SYS=f"{TMP}/sys", LAPTOP_CONTROL_RUN=f"{TMP}/run", LAPTOP_CONTROL_LIB=APP,
                   LAPTOP_CONTROL_ROOT=f"{TMP}/root", LAPTOP_CONTROL_STATE=f"{TMP}/state",
-                  LAPTOP_CONTROL_HOME=f"{TMP}/home", LAPTOP_CONTROL_SYSTEMCTL=f"{TMP}/systemctl")
+                  LAPTOP_CONTROL_HOME=f"{TMP}/home", LAPTOP_CONTROL_DEV=f"{TMP}/dev", XDG_RUNTIME_DIR=f"{TMP}/run", LAPTOP_CONTROL_SYSTEMCTL=f"{TMP}/systemctl")
 sys.path.insert(0, APP)
 sys.dont_write_bytecode = True
 import hw
@@ -20,7 +20,8 @@ def script(name):
     return mod
 
 
-daemon, cli, jobs = script("laptopctld"), script("laptopctl"), script("laptop-control-job")
+daemon, cli, jobs, light = script("laptopctld"), script("laptopctl"), script("laptop-control-job"), script("legion/keyboard-light")
+import lighting
 SYS = f"{TMP}/sys"
 LEGION, IDEAPAD = f"{SYS}/bus/platform/devices/PNP0C09:00", f"{SYS}/bus/platform/devices/VPC2004:00"
 GPU = f"{SYS}/bus/pci/devices/0000:01:00.0"
@@ -257,7 +258,7 @@ class LegionExtras(LegionBase):
 
     def test_switches(self):
         self.assertTrue(self.on("rtx_audio"))            # never switched here: the kernel's normal state
-        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys", "legion_power", "legion_session"):
+        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys", "legion_power", "legion_session", "keyboard_light"):
             for want in ("off", "on", "off"):
                 rc, out = self.run_cli("set", key, want)
                 self.assertEqual((key, rc, self.on(key)), (key, 0, want == "on"), out)
@@ -320,7 +321,7 @@ class LegionExtras(LegionBase):
         put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
         self.old_install()
         st = cli.status()["switches"]
-        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys", "legion_power", "legion_session"):
+        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys", "legion_power", "legion_session", "keyboard_light"):
             self.assertFalse(st[key]["available"])
             self.assertEqual(self.run_cli("set", key, "off")[0], 1)
         self.assertFalse(self.s.answer('{"cmd": "transfer"}')["ok"])
@@ -407,6 +408,316 @@ class LegionServices(LegionBase):
         self.assertIn("Nothing to do", self.run_cli("transfer")[1])
         self.assertTrue(os.path.exists(self.root + jobs.SYS_UNIT) and not os.path.islink(f"{self.bin}/gpu-run"))
         self.assertFalse(os.path.exists(self.root + jobs.MODULES))
+
+
+KEYFX_CONFIG = """# mine
+[default]
+effect = "wave"
+color = "#00aaff"
+follow_kde = true
+[battery]
+effect = "static"
+reactive = "glow"
+[game]
+effect = "static"
+color = "#ff3000"
+[games.1245620]
+effect = "breathing"
+[cycle]
+looks = ["auto", "rainbow", "sunset"]
+[looks.sunset]
+effect = "breathing"
+color = "#ff5000"
+[fn]
+space = "next-look"
+f9 = "command:konsole -e btop"
+f12 = "off"
+[launcher]
+items = [ { name = "Fans \\"&\\" Power", icon = "x", command = "y" } ]
+"""
+
+
+class FakeKeyboard(light.Keyboard):
+    """What the 048d:c988 does with its reports: stored profiles, direct mode, colours."""
+    chip = None
+
+    def __init__(self, path):
+        self.fd = -1
+        self.profile = self.profile_id()
+
+    def feature(self, nr, buf):
+        c = FakeKeyboard.chip
+        if c.get("gone"):
+            raise OSError(19, "No such device")
+        assert len(buf) == 960 and buf[0] == 7
+        if nr == 0x07:
+            buf[:] = c["answer"].ljust(960, b"\0")
+            return buf
+        cmd, arg = buf[1], bytes(buf[4:])
+        if cmd == light.GET_PROFILE_ID:
+            c["answer"] = bytes((7, cmd, 5, 3, c["profile"]))
+        elif cmd == light.GET_PROFILE:
+            c["answer"] = bytes((7, cmd, 0xC0, 3)) + c["stored"][arg[0]]
+        elif cmd == light.SAVE_PROFILE:
+            c["stored"][arg[0]] = arg[:buf[2] - 4 + 256 * (buf[2] < 200)]
+            c["writes"] += 1
+        elif cmd == light.SWITCH_PROFILE:
+            c["profile"], c["direct"] = arg[0], False
+        elif cmd == light.SET_DIRECT:
+            assert arg[1] == c["profile"]
+            c["direct"] = arg[0] == 1
+        elif cmd == light.COLORS:
+            if not c["direct"]:                          # it ignores them
+                return buf
+            c["colors"] = {arg[i] | arg[i + 1] << 8: tuple(arg[i + 2:i + 5]) for i in range(0, 111 * 5, 5)}
+            c["shown"] += 1
+        else:
+            raise AssertionError(hex(cmd))
+        return buf
+
+
+class Lighting(LegionBase):
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(f"{TMP}/dev", ignore_errors=True)
+        # a stored rainbow: mode 1 over two lights
+        rainbow = lambda n: bytes((n, 1, 1, 1, 6, 1, 1, 2, 2, 3, 1, 4, 0, 5, 0, 6, 0, 0, 2, 1, 0, 2, 0))
+        FakeKeyboard.chip = dict(profile=2, stored={n: rainbow(n) for n in range(1, 7)}, direct=False, colors={}, writes=0, shown=0)
+        self.chip = FakeKeyboard.chip
+        self.old = light.Keyboard
+        light.Keyboard = FakeKeyboard
+        for n, page in ((0, b"\x05\x01\x09\x06"), (3, b"\x05\x01\x06\x89\xff\x09\x07\xa1\x01\x85\x07")):
+            put(f"{SYS}/class/hidraw/hidraw{n}/device/uevent", "DRIVER=hid-generic\nHID_ID=0003:0000048D:0000C988\nHID_NAME=ITE")
+            with open(f"{SYS}/class/hidraw/hidraw{n}/device/report_descriptor", "wb") as f:
+                f.write(page)
+        self.fifos = {}
+        for n, name, ids, keys in ((4, "ITE Keyboard", "048d c988", "7 ffffffffffffffff"), (5, light.HOTKEYS, "0000 0000", "1 0"),
+                                   (6, "Other Keyboard", "1234 5678", "ffffffffffffffff"), (7, "ITE Consumer", "048d c988", "40000000 0")):
+            d = f"{SYS}/class/input/event{n}/device"
+            put(f"{d}/name", name); put(f"{d}/id/vendor", ids[:4]); put(f"{d}/id/product", ids[5:]); put(f"{d}/capabilities/key", keys)
+            os.makedirs(f"{TMP}/dev/input", exist_ok=True)
+            os.mkfifo(f"{TMP}/dev/input/event{n}")
+            self.fifos[n] = os.open(f"{TMP}/dev/input/event{n}", os.O_RDWR | os.O_NONBLOCK)
+        self.done, self.old_calls = [], (light.call, light.launch, lighting.osd, light.steam_game)
+        light.call = lambda *c: self.done.append(c[-1])
+        light.launch = lambda *c: self.done.append(("launch", *c))
+        lighting.osd = self.done.append
+        self.game = None
+        light.steam_game = lambda: self.game
+        self.svc = light.Service()
+
+    def tearDown(self):
+        light.Keyboard = self.old
+        light.call, light.launch, lighting.osd, light.steam_game = self.old_calls
+        self.svc.effects.quiet()
+        for fd in [*self.fifos.values(), *self.svc.keys.fds]:
+            os.close(fd)
+        super().tearDown()
+
+    def steps(self, n=1):
+        for _ in range(n):
+            self.svc.checked = 0
+            self.svc.step()
+        time.sleep(0.05)                                 # the keys' actions run beside it
+
+    def event(self, n, kind, code, value, t=None):
+        t = time.time() if t is None else t
+        os.write(self.fifos[n], light.EVENT.pack(int(t), int(t % 1 * 1e6), kind, code, value))
+
+    def color(self, key):
+        return self.chip["colors"][light.LIGHTS[light.KEY_LIGHT[key]]]
+
+    def use(self, text):
+        lighting.replace(lighting.CONFIG, text)
+
+    def test_table(self):
+        self.assertEqual((len(light.LIGHTS), len(set(light.LIGHTS)), len(light.KEY_LIGHT), {len(r) for r in light.GRID}), (111, 111, 100, {20}))
+
+    def test_static_color_and_nothing_more_to_send(self):
+        self.use('[default]\neffect = "static"\ncolor = "#102030"\nreactive = "off"\n')
+        self.steps(3)
+        self.assertEqual(set(self.chip["colors"].values()), {(16, 32, 48)}); self.assertEqual(len(self.chip["colors"]), 111)
+        self.assertEqual((self.chip["shown"], self.chip["writes"]), (1, 1))
+        self.assertEqual(self.chip["stored"][2][:4], bytes((2, 1, 1, 1)))
+        again = light.Service(); again.settings(); again.connect()
+        self.assertEqual(self.chip["writes"], 1, "the keyboard's memory is only written once")
+        self.assertTrue(again.kb)
+
+    def test_every_effect_draws(self):
+        fx = light.Effects()
+        fx.sound = type("S", (), {"spectrum": light.Spectrum(20), "stop": lambda s: None})()
+        fx.sound.spectrum.add([int(20000 * math.sin(k / 3)) for k in range(735)])
+        self.assertTrue(max(fx.sound.spectrum.levels) > 0.9)
+        for effect in ("visualizer", *lighting.EFFECTS):
+            for mode in lighting.REACTIVE:
+                if effect == "visualizer" and not fx.sound:
+                    continue
+                look = {**lighting.BASE, "effect": effect, "reactive": mode, "color": "#zz", "speed": "fast"}      # mistakes don't stop it
+                fx.press(5, 10, look)
+                f = fx.frame(look, 10.1)
+                self.assertEqual(len(f), 111)
+                self.assertTrue(all(isinstance(c, int) and 0 <= c <= 255 for p in f for c in p))
+
+    def test_typed_key_glows_and_fades(self):
+        self.use('[default]\neffect = "static"\ncolor = "#000000"\nreactive = "glow"\nreactive_color = "#ffffff"\nfade = 0.2\n')
+        self.steps()
+        self.event(4, 1, 30, 1); self.event(6, 1, 31, 1)
+        self.steps(2)
+        self.assertGreater(self.color(30)[0], 50)
+        self.assertEqual(self.color(31), (0, 0, 0), "another keyboard isn't read")
+        time.sleep(0.25); self.steps(2)
+        self.assertEqual(self.color(30), (0, 0, 0))
+        self.assertNotIn(7, [int(p[-1]) for p, _ in self.svc.keys.fds.values()])
+
+    def test_battery_game_and_picked_look(self):
+        self.use(KEYFX_CONFIG)
+        look = lambda: (self.steps(), self.svc.look["effect"], self.svc.state["instead"])[1:]
+        self.assertEqual(look(), ("wave", ""))
+        put(f"{SYS}/class/power_supply/ACAD/online", 0)
+        self.assertEqual(look(), ("static", "battery"))
+        lighting.pick("sunset")
+        self.assertEqual(look(), ("breathing", "")); self.assertEqual(self.svc.look["color"], "#ff5000")
+        self.game = 7
+        self.assertEqual(look(), ("static", "game")); self.assertEqual(self.svc.look["color"], "#ff3000")
+        self.game = 1245620
+        self.assertEqual(look(), ("breathing", "game"))
+
+    def test_mistake_in_the_file_keeps_the_last_look(self):
+        self.use(KEYFX_CONFIG); self.steps()
+        self.use("[default\n"); self.steps()
+        self.assertEqual(self.svc.look["effect"], "wave")
+        self.assertIn("mistake", json.loads(get(lighting.STATE))["error"])
+        self.assertIn("mistake", self.run_cli("light")[1])
+
+    def test_fn_keys(self):
+        self.use(KEYFX_CONFIG); self.steps()
+        self.chip.update(profile=3, direct=False)        # what the firmware does with Fn+Space
+        stored = dict(self.chip["stored"])
+        self.event(5, 4, 4, 34)
+        self.steps(2)
+        self.assertEqual((lighting.picked(), self.done), ("rainbow", ["Keyboard: Rainbow"]))
+        self.assertEqual((self.chip["profile"], self.chip["direct"], self.chip["stored"]), (2, True, stored))
+        self.done.clear()
+        self.event(5, 4, 4, 1); self.event(4, 1, light.KEY_CALC, 1)
+        self.steps(2)
+        self.assertEqual(self.done, [("launch", "sh", "-c", "konsole -e btop")])     # F12 is off
+        self.done.clear()
+        for t in (100.0, 100.001, 100.002):
+            self.event(4, 1, {100.0: 29, 100.001: 56, 100.002: 15}[t], 1, t)
+        for k in (29, 56, 15):
+            self.event(4, 1, k, 0, 101)
+        self.steps(2)
+        self.assertEqual(self.done, ["Overview"])
+        self.done.clear()
+        for t, k in ((200.0, 29), (200.1, 56), (200.2, 15)):                          # typed Ctrl+Alt+Tab
+            self.event(4, 1, k, 1, t)
+        self.steps(2)
+        self.assertEqual(self.done, [])
+
+    def test_brightness_follows_kde_and_fn_up_down(self):
+        self.use('[default]\neffect = "static"\ncolor = "#646464"\nreactive = "off"\n')
+        led = f"{SYS}/class/leds/platform::kbd_backlight"
+        put(f"{led}/max_brightness", 2); put(f"{led}/brightness", 1)
+        self.steps(); self.assertEqual(self.color(30), (50, 50, 50))
+        self.event(5, 4, 4, 25)                          # Fn+Down: the keyboard itself went to step 1
+        self.steps(2); self.assertEqual((self.color(30), self.done), ((100, 100, 100), ["1"]))
+        put(f"{led}/brightness", 0)
+        self.steps(); self.assertEqual(self.color(30), (0, 0, 0))
+
+    def test_unplugged_and_back_and_sleep(self):
+        self.use('[default]\neffect = "wave"\nreactive = "off"\n')
+        self.steps(); self.chip["gone"] = True; self.steps()
+        self.assertIsNone(self.svc.kb); self.assertIn("can't reach", self.svc.state["error"])
+        self.chip.update(gone=False, direct=False); self.svc.retry = 0
+        self.steps(2); self.assertTrue(self.chip["direct"]); self.assertEqual(self.svc.state["error"], "")
+        self.chip["direct"] = False; self.svc.asleep -= 60       # slept a minute, keyboard back at its own effect
+        self.steps(); self.assertTrue(self.chip["direct"])
+
+    def test_no_such_keyboard(self):
+        shutil.rmtree(f"{SYS}/class/hidraw")
+        self.steps(2); self.assertIsNone(self.svc.kb)
+        self.assertEqual(light.find_keyboard(), None)
+
+    def test_right_interface(self):
+        self.assertEqual(light.find_keyboard(), f"{TMP}/dev/hidraw3")
+
+    def test_commands(self):
+        self.use(KEYFX_CONFIG)
+        before = lighting.load()
+        lighting.save(before)
+        self.assertEqual(lighting.load(), before)
+        self.assertIn("# mine", get(lighting.CONFIG + ".orig"))
+        self.assertIn("Sunset (breathing)", self.run_cli("light")[1])
+        self.assertEqual(self.run_cli("light", "next")[0], 0); self.assertEqual(lighting.picked(), "rainbow")
+        self.assertEqual(self.run_cli("light", "edit", "rainbow", "speed=2.5", "color=FF0000", "--json")[1].strip(), '{"ok": true}')
+        self.assertEqual({k: lighting.load()["looks"]["rainbow"][k] for k in ("effect", "speed", "color")}, dict(effect="rainbow", speed=2.5, color="#ff0000"))
+        self.assertEqual(self.run_cli("light", "edit", "battery", "effect=off")[0], 0)
+        self.assertEqual(lighting.load()["battery"]["effect"], "off")
+        self.assertEqual(self.run_cli("light", "new", "My look", "sunset")[0], 0)
+        self.assertEqual((lighting.picked(), lighting.load()["looks"]["my_look"]["color"]), ("my_look", "#ff5000"))
+        self.assertEqual(self.run_cli("light", "delete", "my_look")[0], 0)
+        self.assertEqual((lighting.picked(), lighting.cycle(lighting.load())), ("auto", ["auto", "rainbow", "sunset"]))
+        for bad in (["nope"], ["edit", "sunset", "speed=99"], ["edit", "sunset", "color=red; rm"], ["edit", "nope", "speed=1"], ["edit", "sunset", "x=1"],
+                    ["new", "sunset"], ["new", "game"], ["new", "a;b"], ["delete", "auto"], ["edit", "sunset"]):
+            was = get(lighting.CONFIG)
+            self.assertEqual(self.run_cli("light", *bad)[0], 1, bad); self.assertEqual(get(lighting.CONFIG), was)
+
+    def test_default_file(self):
+        self.assertEqual({k: v for k, v in lighting.load()["default"].items() if k in lighting.BASE}, lighting.BASE)
+        self.assertFalse(os.path.exists(lighting.CONFIG), "looking doesn't make a file, or keyfx's looks wouldn't be taken over")
+
+    def old_keyfx(self):
+        self.home = f"{TMP}/home"
+        for f in cli.KEYFX_FILES:
+            put(f"{self.home}/{f}" + ("/x" if f.endswith(("keyfx", cli.KEYFX_WIDGET)) and "bin" not in f else ""), "old")
+        put(f"{self.home}/.local/share/keyfx/venv/big", "x")
+        put(f"{self.home}/.config/keyfx/config.toml", KEYFX_CONFIG); put(f"{self.home}/.config/keyfx/current", "sunset")
+        for r in ("71-keyfx-keyboard", "70-keyfx-no-gpu-i2c"):
+            put(f"{TMP}/root/etc/udev/rules.d/{r}.rules", "old")
+
+    def test_keyfx_goes_and_its_looks_stay(self):
+        self.old_keyfx()
+        rc, out = self.run_cli("transfer")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([f for f in cli.KEYFX_FILES if os.path.lexists(f"{self.home}/{f}")], [])
+        self.assertEqual(os.listdir(f"{TMP}/root/etc/udev/rules.d"), [])
+        self.assertEqual((get(lighting.CONFIG), lighting.picked(), self.on("keyboard_light")), (KEYFX_CONFIG.strip(), "sunset", True))
+        calls = get(f"{TMP}/systemctl.log")
+        self.assertLess(calls.index("try-restart legion-session"), calls.index("stop keyfx.service openrgb-server.service"))
+        import tarfile
+        state = f"{self.home}/.local/state/laptop-control"
+        with tarfile.open(f"{state}/" + next(f for f in os.listdir(state) if f.startswith("keyfx-backup"))) as t:
+            self.assertIn(".config/keyfx/config.toml", t.getnames()); self.assertNotIn(".local/share/keyfx/venv/big", t.getnames())
+        self.run_cli("set", "keyboard_light", "off")
+        self.assertEqual(self.run_cli("transfer")[0], 0); self.assertFalse(self.on("keyboard_light"))
+
+    def test_keyfx_with_a_broken_file_stays(self):
+        self.old_keyfx(); put(f"{self.home}/.config/keyfx/config.toml", "[x")
+        rc, out = self.run_cli("transfer")
+        self.assertEqual(rc, 1); self.assertIn("mistake", out); self.assertTrue(os.path.exists(f"{self.home}/.local/bin/keyfx"))
+
+    def test_lighting_that_was_off_stays_off(self):
+        self.old_keyfx(); put(f"{self.home}/.config/laptop-control/legion-session.conf", "KEYBOARD=no  # quiet")
+        self.assertEqual(self.run_cli("transfer")[0], 0); self.assertFalse(self.on("keyboard_light"))
+
+    def test_nothing_on_the_v14(self):
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL"); put(f"{TMP}/v14", "Lenovo V14 G5 IRL")
+        self.old_keyfx()
+        self.assertEqual(self.run_cli("light", "next")[0], 1)
+        self.run_cli("transfer")
+        self.assertNotIn("light", cli.status())
+        self.assertFalse(os.path.exists(lighting.CONFIG)); self.assertTrue(os.path.exists(f"{self.home}/.local/bin/keyfx"))
+        r = subprocess.run([sys.executable, f"{APP}/legion/keyboard-light", "check"], capture_output=True, text=True, env=dict(os.environ, LAPTOP_CONTROL_DMI=f"{TMP}/v14"))
+        self.assertEqual(r.returncode, 1); self.assertIn("only works on a Legion", r.stderr)
+        self.assertIn("ExecCondition=/usr/bin/grep -qi legion", open(f"{APP}/../data/legion/laptop-control-light.service").read())
+
+    def test_nothing_to_install(self):
+        """Only Python's standard library."""
+        import ast
+        for f in ("lighting.py", "legion/keyboard-light", "laptopctl", "hw.py", "laptopctld"):
+            for n in ast.walk(ast.parse(open(f"{APP}/{f}").read())):
+                for m in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []:
+                    self.assertTrue(m.split(".")[0] in sys.stdlib_module_names or os.path.exists(f"{APP}/{m}.py"), (f, m))
 
 
 def make_vault(packed=True):
@@ -711,7 +1022,7 @@ class Socket(Base):
         t.start()
         try:
             for _ in range(100):
-                if os.path.exists(daemon.SOCK):
+                if os.path.exists(daemon.SOCK) and cli.ask({"cmd": "status"})["service"] == "running":
                     break
                 time.sleep(0.01)
             self.assertEqual(os.stat(daemon.SOCK).st_mode & 0o777, 0o660)

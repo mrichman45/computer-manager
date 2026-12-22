@@ -164,6 +164,19 @@ PlasmoidItem {
                 exec.run("laptopctl set camera " + (cam.on ? "off" : "on") + " --json")
             }
         }
+        PlasmaComponents.Button {
+            readonly property var light: root.running && root.st.light ? root.st.light : ({ looks: [], current: "" })
+            visible: root.running && !!root.st.switches.keyboard_light && root.st.switches.keyboard_light.on === true && light.looks.length > 0
+            enabled: !root.busy
+            Layout.fillWidth: true
+            icon.name: "input-keyboard"
+            text: "Keyboard: " + (light.looks.filter(function (l) { return l.key === light.current }).map(function (l) { return l.label })[0] || light.current) + ". Next look"
+            onClicked: {
+                root.busy = true
+                root.error = ""
+                exec.run("laptopctl light next --json")
+            }
+        }
         PlasmaComponents.Label {
             visible: root.error !== ""
             Layout.fillWidth: true; wrapMode: Text.Wrap

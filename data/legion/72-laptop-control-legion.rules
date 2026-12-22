@@ -7,6 +7,14 @@ ATTR{[dmi/id]product_version}!="*Legion*", GOTO="laptop_control_end"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Legion WMI hotkeys", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Ideapad extra buttons", TAG+="uaccess"
 
+# Keyboard lighting (keyboard-light): the logged-in user may set the built-in keyboard's lights and read its keys, for the
+# glow on typed keys, Fn+F11 and Fn+F12. (keyfx and OpenRGB had the same.)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="c988", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="c988", TAG+="uaccess"
+
+# Nothing in the session may scan the RTX's I2C buses: that wakes the card. (Other packages' rules open them.)
+SUBSYSTEM=="i2c-dev", KERNELS=="0000:01:00.0", TAG-="uaccess", MODE="0600"
+
 # Camera switched off: block it again as soon as it appears (at boot, or after the switch on the side)
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="0e", TEST=="/var/lib/webcam-switch/off", RUN+="/usr/lib/laptop-control/legion/webcam udev-block %p"
 

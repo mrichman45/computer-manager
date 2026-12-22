@@ -20,7 +20,8 @@ OLD_FILES = [OLD_UNIT, OLD_UNIT + ".d", "/usr/local/bin/key-debounce",
              "/usr/local/bin/webcam", "/etc/udev/rules.d/90-webcam-switch.rules", "/etc/sudoers.d/webcam",
              "/etc/udev/rules.d/62-rtx-no-hdmi-audio.rules", "/usr/local/bin/rtx-hdmi-audio-button",
              "/etc/sudoers.d/rtx-hdmi-audio", "/usr/local/share/applications/rtx-hdmi-audio.desktop",
-             "/usr/local/bin/legion-fn", "/etc/udev/rules.d/70-legion-fn-keys.rules", "/etc/tmpfiles.d/legion-serial.conf"]
+             "/usr/local/bin/legion-fn", "/etc/udev/rules.d/70-legion-fn-keys.rules",
+             "/etc/udev/rules.d/71-keyfx-keyboard.rules", "/etc/udev/rules.d/70-keyfx-no-gpu-i2c.rules", "/etc/tmpfiles.d/legion-serial.conf"]
 # legion-system and legion-power (0.6.0). The unit keeps its name, so everything that mentions it still works.
 SYS_UNIT = "/etc/systemd/system/legion-system.service"
 SYS_SCRIPTS = {"legion-system": "/usr/local/bin/legion-system", "legion-power": "/usr/local/bin/legion-power"}
@@ -94,7 +95,8 @@ def transfer():
             os.unlink(p)
     run(SYSTEMCTL, "daemon-reload")
     run("udevadm", "control", "--reload")
-    run("udevadm", "trigger", "--subsystem-match=input", "--action=change")
+    run("udevadm", "trigger", "--subsystem-match=input", "--subsystem-match=hidraw", "--action=change")
+    run("udevadm", "settle", "--timeout=10")
     if filter_on:
         r = run(SYSTEMCTL, "enable", "--now", "laptop-control-debounce.service")
         if r.returncode:

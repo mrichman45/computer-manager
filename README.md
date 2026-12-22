@@ -51,8 +51,9 @@ These came from the Legion guide in stability-tester and only work on a Legion; 
 | RTX HDMI audio | `legion/rtx-hdmi-audio`; `legion-system`'s automatic switching still works alongside it |
 | Keyboard filter | `laptop-control-debounce.service` (root, no network); options in `/var/lib/laptop-control/debounce.json` |
 | Lenovo keys | `laptop-control-fn.service` in your own session |
+| Keyboard lighting | `laptop-control-light.service` in your own session (`legion/keyboard-light`) |
 | Power automation | `legion-system.service` (root), with `legion/legion-power`: CPU speed and power cap, fans and RTX for each power mode |
-| Session automation | `legion-session.service` in your own session: headsets, Steam's GPU, keyboard lighting, update reminder |
+| Session automation | `legion-session.service` in your own session: headsets, Steam's GPU, update reminder |
 
 `gpu-run`, `game-gpu`, `steam-gpu` and `gpu-app` are links in `~/.local/bin`, so menu entries, Steam and Heroic find them
 where they always were.
@@ -64,6 +65,26 @@ where they always were.
 `laptopctl transfer` takes over from the copies Checkup installed. It keeps their settings and puts a backup of the old
 files in `/var/lib/laptop-control/` and `~/.local/state/laptop-control/`. A script whose code you changed is left alone, and
 the differences are saved there. The old Webcam Switch widget goes; the camera is in the app and the panel widget.
+
+## Keyboard lighting (Legion Pro 7 16IRX8H)
+
+`keyboard-light` sets the 101 keys and the front light strip itself, over USB. It replaces keyfx and OpenRGB and needs
+nothing but Python. In the app: pick a look, or **Change…** to edit one or make your own. Effects are wave, breathing,
+rainbow, color shift, static, music visualizer and off, and keys you type can light up or send out a ripple. There are
+separate looks for battery and for Steam games. Fn+Up/Down and KDE's Keyboard Backlight slider still set the brightness.
+
+The settings are in `~/.config/laptop-control/keyboard.toml`, where you can also give one game its own look
+(`[games.1245620]`) and choose what Fn+Space, Fn+F9, Fn+F11 and Fn+F12 do (`[fn]`). `laptopctl light` lists the looks,
+`laptopctl light next` or `laptopctl light rainbow` changes them, and `laptopctl light edit rainbow speed=1.5` edits one.
+
+It writes to the keyboard's memory once, to set its active profile to take colours from a program. The other stored profiles stay
+as they are. To see whether the keyboard answers: `/usr/lib/laptop-control/legion/keyboard-light check`.
+
+`laptopctl transfer` takes over keyfx's looks and Fn keys, removes keyfx and its panel widget (a backup goes to
+`~/.local/state/laptop-control/`), and names the packages nothing needs any more. keyfx's launcher of tiles is gone: a key
+set to `launcher` opens Laptop Control.
+
+The commands and the table of lights come from OpenRGB (GPL-2.0-or-later) and were checked against LenovoLegionToolkit.
 
 ## Install
 
