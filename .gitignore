@@ -1,0 +1,6 @@
+*.pkg.tar.zst
+__pycache__/
+*.tmp
+pkg/
+src/
+tests/qml/shots/

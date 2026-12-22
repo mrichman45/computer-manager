@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""legionctl: command line for Legion Control.
+
+  legionctl status [--json]
+  legionctl mode quiet|balanced|performance|custom      like Fn+Q
+  legionctl set SWITCH on|off
+        fan_full       fans at full speed
+        charge_limit   stop charging early
+        rapid_charge   rapid charging
+        overdrive      display overdrive
+        fn_lock        Fn lock
+        win_lock       Windows key lock (on = the key does nothing)
+        touchpad       touchpad
+        usb_charging   charge devices over USB while the laptop is off
+  legionctl graphics hybrid|discrete                    after the next restart
+  legionctl check                                       prove that reading never wakes the RTX, value by value
+  sudo legionctl remove-vantage [--dry-run]             remove the hand-installed Lenovo Vantage (keeps a backup)
+  legionctl version
+"""
+import json, os, socket, subprocess, sys, tarfile, time
+LIB = os.environ.get("LEGION_CONTROL_LIB", "/usr/lib/legion-control")
+sys.path.insert(0, LIB)
+sys.dont_write_bytecode = True      # run with sudo it would leave files pacman does not know about
+
+SOCK = os.environ.get("LEGION_CONTROL_RUN", "/run/legion-control") + "/sock"
+ROOT = os.environ.get("LEGION_CONTROL_ROOT", "")            # tests
+BACKUP = "/var/lib/legion-control/vantage-backup.tar.gz"
+NAMES = {"fan_full": "Fans at full speed", "charge_limit": "Charge limit", "rapid_charge": "Rapid charging",
+         "overdrive": "Display overdrive", "fn_lock": "Fn lock", "win_lock": "Windows key lock",
+         "touchpad": "Touchpad", "usb_charging": "USB charging when off"}
+VANTAGE_UNITS = ["vantaged.service", "vantage-gpu-patch.path", "vantage-gpu-patch.service"]
+# what its Makefile installs, plus the GPU patch
+VANTAGE_FILES = [
+    "/usr/lib/vantage", "/usr/bin/vantage", "/usr/bin/vantage-cli", "/usr/bin/vantage-gui",
+    "/usr/share/applications/vantage.desktop", "/usr/share/icons/hicolor/scalable/apps/vantage.png",
+    "/etc/dbus-1/system.d/org.lenovo.Vantage.conf", "/etc/lenovo-vantage",
+    "/usr/lib/systemd/system/vantaged.service", "/etc/systemd/system/vantaged.service",
+    "/etc/systemd/system/vantaged.service.d",
+    "/usr/local/sbin/vantage-gpu-patch", "/etc/systemd/system/vantage-gpu-patch.path",
+    "/etc/systemd/system/vantage-gpu-patch.service"]
+
+
+def ask(q):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(15)
+            s.connect(SOCK)
+            s.sendall(json.dumps(q).encode() + b"\n")
+            data = b""
+            while not data.endswith(b"\n"):
+                part = s.recv(65536)
+                if not part:
+                    break
+                data += part
+        return json.loads(data)
+    except PermissionError:
+        return {"service": "no access", "ok": False, "error": "your user isn't in the wheel group"}
+    except (OSError, ValueError):
+        return {"service": "not running", "ok": False,
+                "error": "the service isn't running: sudo systemctl enable --now legion-control.service"}
+
+
+def gdbus(*args):
+    try:
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", "org.kde.KWin", *args],
+                           capture_output=True, text=True, timeout=5)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def kde_touchpad(on):
+    """KDE has a touchpad switch of its own; set it to match, as legion-fn does for Fn+F10."""
+    props = "org.freedesktop.DBus.Properties"
+    names = gdbus("--object-path", "/org/kde/KWin/InputDevice", "--method", f"{props}.Get",
+                  "org.kde.KWin.InputDeviceManager", "devicesSysNames")
+    for ch in "<>[](),'":
+        names = names.replace(ch, " ")
+    for n in (x for x in names.split() if x.startswith("event")):
+        path = f"/org/kde/KWin/InputDevice/{n}"
+        if "true" in gdbus("--object-path", path, "--method", f"{props}.Get", "org.kde.KWin.InputDevice", "touchpad"):
+            gdbus("--object-path", path, "--method", f"{props}.Set", "org.kde.KWin.InputDevice", "enabled",
+                  f"<{str(on).lower()}>")
+
+
+def change(key, value, as_json):
+    r = ask({"cmd": "set", "key": key, "value": value})
+    if r.get("ok") and key == "touchpad":
+        kde_touchpad(value)
+    if as_json:
+        print(json.dumps(r))
+    elif r.get("ok"):
+        print("Done." + (" It takes effect after a restart." if key == "graphics" else ""))
+    else:
+        print("Not changed:", r.get("error"), file=sys.stderr)
+    return 0 if r.get("ok") else 1
+
+
+def show(st):
+    if st.get("service") != "running":
+        print("Legion Control:", st.get("error") or st.get("service"))
+        return 1
+    s, b, sw = st["sensors"], st["battery"], st["switches"]
+    print(f"{st['laptop']['name']} ({st['laptop']['type']}, BIOS {st['laptop']['bios']})")
+    if st["laptop"]["legion"] and not st["driver"]["legion"]:
+        print("The Legion driver isn't loaded, so most settings are missing: sudo modprobe legion_laptop")
+    print(f"{'Power mode':<24}{st['mode'] or '?'}")
+    for k, name in NAMES.items():
+        v = sw[k]
+        print(f"{name:<24}" + ("not offered by the driver" if not v["available"] else
+                               "?" + (f" ({v['error']})" if v.get("error") else "") if v["on"] is None else
+                               "on" if v["on"] else "off"))
+    g = st["graphics"]
+    print(f"{'Graphics mode':<24}" + ("not offered by the driver" if not g["available"] else (g["mode"] or "?")
+          + (f", {g['pending']} after a restart" if g["pending"] else "")))
+    if st["rtx"]:
+        print(f"{'RTX':<24}{ {'active': 'awake', 'suspended': 'asleep', 'off': 'not on the bus'}.get(st['rtx'], st['rtx'])}")
+    t = [f"CPU {s['cpu_temp']} °C"] if s["cpu_temp"] else []
+    t += [f"GPU {s['gpu_temp']} °C"] if s["gpu_temp"] else []
+    print(f"{'Temperatures':<24}{', '.join(t) or '?'}")
+    print(f"{'Fans':<24}{', '.join(str(f['rpm']) + ' rpm' for f in s['fans']) or '?'}")
+    print(f"{'Battery':<24}{b['percent']}%, {b['state']}" + (f", health {b['health']}%" if b["health"] else ""))
+    if st["vantage"]:
+        print("\nLenovo Vantage is still installed: sudo legionctl remove-vantage")
+    return 0
+
+
+def check(pause=1.0):
+    """Read each file the service reads, one at a time, watching the RTX's power state."""
+    import hw
+    lap = hw.Laptop()
+    first = lap.rtx()
+    print(f"RTX before: {first}")
+    if first == "active":
+        print("It's already awake, so this can't show a read waking it. The values are still listed.\n"
+              "For the real test, unplug the charger, close games, wait until it sleeps and run this again.\n")
+    woke = []
+    for path in lap.read_files():
+        was = lap.rtx()
+        try:
+            v = hw.rd(path)
+        except OSError as e:
+            v = f"error: {e.strerror or e}"
+        time.sleep(pause)
+        now = lap.rtx()
+        bad = was != "active" and now == "active"
+        print(f"  {os.path.relpath(path, hw.SYS):<64} {v}" + ("   <-- WOKE THE RTX" if bad else ""))
+        if bad:
+            woke.append(path)
+            for _ in range(60):                     # let it go back to sleep before the next one
+                if lap.rtx() != "active":
+                    break
+                time.sleep(1)
+    if woke:
+        print(f"\n{len(woke)} read(s) woke the RTX (or something else did at that moment; run it again to be sure).")
+        return 1
+    if first != "active":
+        print("\nNo read woke the RTX.")
+    return 0
+
+
+def remove_vantage(dry):
+    present = [f for f in VANTAGE_FILES if os.path.lexists(ROOT + f)]
+    if not present:
+        print("Lenovo Vantage isn't installed.")
+        return 0
+    if not ROOT:
+        for f in present:                            # a packaged file belongs to pacman
+            r = subprocess.run(["pacman", "-Qqo", f], capture_output=True, text=True)
+            if r.returncode == 0 and r.stdout.strip():
+                pkg = r.stdout.split()[0]
+                print(f"{f} belongs to the package {pkg}, so nothing was removed. Use: sudo pacman -Rns {pkg}")
+                return 1
+    print(("Would remove:" if dry else "Removing:"), *present, sep="\n  ")
+    if dry:
+        return 0
+    if os.geteuid() != 0 and not ROOT:
+        print("Run it with sudo: sudo legionctl remove-vantage", file=sys.stderr)
+        return 1
+    os.makedirs(os.path.dirname(ROOT + BACKUP), exist_ok=True)
+    backup = ROOT + BACKUP
+    if os.path.exists(backup):
+        backup = backup.replace(".tar.gz", time.strftime("-%Y%m%d-%H%M%S.tar.gz"))
+    with tarfile.open(backup, "w:gz") as t:
+        for f in present:
+            t.add(ROOT + f, arcname=f.lstrip("/"))
+    if not ROOT:
+        for u in VANTAGE_UNITS:
+            subprocess.run(["systemctl", "disable", "--now", u], capture_output=True)
+    import shutil
+    for f in present:
+        p = ROOT + f
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p)
+        else:
+            os.unlink(p)
+    if not ROOT:
+        subprocess.run(["systemctl", "daemon-reload"])
+        subprocess.run(["systemctl", "reload", "dbus.service"], capture_output=True)
+    print(f"Done. A copy of everything is in {backup}")
+    return 0
+
+
+def main(argv):
+    as_json = "--json" in argv
+    a = [x for x in argv if x != "--json"]
+    if a == [] or a == ["status"]:
+        st = ask({"cmd": "status"})
+        if as_json:
+            print(json.dumps(st))
+            return 0
+        return show(st)
+    if a[0] == "mode" and len(a) == 2:
+        return change("mode", a[1], as_json)
+    if a[0] == "graphics" and len(a) == 2:
+        return change("graphics", a[1], as_json)
+    if a[0] == "set" and len(a) == 3 and a[1] in NAMES and a[2] in ("on", "off"):
+        return change(a[1], a[2] == "on", as_json)
+    if a == ["check"]:
+        return check()
+    if a[0] == "remove-vantage" and a[1:] in ([], ["--dry-run"]):
+        return remove_vantage(len(a) == 2)
+    if a[0] == "version":
+        try:
+            print(open(f"{LIB}/VERSION").read().strip())
+        except OSError:
+            print("dev")
+        return 0
+    print(__doc__.strip())
+    return 0 if a[0] in ("-h", "--help", "help") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

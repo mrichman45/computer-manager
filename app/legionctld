@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""legionctld: Legion Control's root service. Answers one JSON line per connection on /run/legion-control/sock
+(group wheel). It does nothing between questions, except hold the fans at full speed while that's switched on.
+
+  {"cmd": "status"}                                 -> the whole status
+  {"cmd": "set", "key": "charge_limit", "value": true} -> {"ok": true} or {"ok": false, "error": "..."}"""
+import grp, json, os, select, signal, socket, sys, time
+sys.path.insert(0, os.environ.get("LEGION_CONTROL_LIB", "/usr/lib/legion-control"))
+from hw import Laptop, Refused, SWITCHES, wr
+
+RUN = os.environ.get("LEGION_CONTROL_RUN", "/run/legion-control")
+SOCK = f"{RUN}/sock"
+HOLD = f"{RUN}/fan-full"          # exists while full speed is on; legion-system leaves the fans alone meanwhile
+GRAPHICS = f"{RUN}/graphics"      # what this boot started with, and what was asked for since (/run is empty at boot)
+VERSION_FILE = os.environ.get("LEGION_CONTROL_LIB", "/usr/lib/legion-control") + "/VERSION"
+HOLD_CHECK = 2                    # seconds
+VANTAGE = "/usr/lib/vantage/daemon/vantaged.py"
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save(path, data):
+    with open(path + ".tmp", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".tmp", path)
+
+
+class Service:
+    def __init__(self):
+        os.makedirs(RUN, exist_ok=True)
+        self.hw = Laptop()
+        self.hold = load(HOLD)                       # a crash leaves it behind: carry on holding
+        self.stop = False
+        try:
+            with open(VERSION_FILE) as f:
+                self.version = f.read().strip()
+        except OSError:
+            self.version = "dev"
+
+    # ---------- fans at full speed ----------
+
+    def fans_on(self):
+        path = self.hw.file("legion", "fan_fullspeed")
+        if not path:
+            raise Refused("the driver on this laptop doesn't offer this")
+        if self.hold:
+            return
+        before, unlock = self.hw.mode(), self.hw.fan_unlock()
+        hold = {"mode": before, "unlock": unlock, "custom": False}
+        # The flag comes first, so legion-system doesn't switch the fans back in between
+        save(HOLD, hold)
+        try:
+            try:
+                wr(path, 1)
+            except OSError:                          # this model's firmware only allows it in Custom mode
+                if before == "custom":
+                    raise
+                self.hw.set_mode("custom")
+                hold["custom"] = True
+                save(HOLD, hold)
+                wr(path, 1)
+            self.hw.fan_unlock(1)                    # the higher of the firmware's two speed ceilings
+            if self.hw.fan_full()["on"] is False:
+                raise Refused("the laptop accepted the request but the fans didn't switch")
+        except (OSError, Refused) as e:
+            self.hold = hold
+            self.fans_off()
+            raise e if isinstance(e, Refused) else Refused(f"the laptop refused it ({e.strerror or e})") from e
+        self.hold = hold
+        log("fans at full speed" + (f" (was in {before} mode)" if hold["custom"] else ""))
+
+    def fans_off(self, restore_mode=True):
+        path, hold = self.hw.file("legion", "fan_fullspeed"), self.hold or {}
+        failed = None
+        if path:
+            try:
+                wr(path, 0)
+            except OSError as e:
+                failed = e
+        if self.hold:
+            if hold.get("unlock") is not None:
+                self.hw.fan_unlock(hold["unlock"])
+            if restore_mode and hold.get("custom") and hold.get("mode"):
+                try:
+                    self.hw.set_mode(hold["mode"])
+                except Refused as e:
+                    log("couldn't go back to", hold["mode"], "mode:", e)
+        self.hold = None
+        try:
+            os.unlink(HOLD)
+        except FileNotFoundError:
+            pass
+        log("fans back to automatic")
+        if failed and self.hw.fan_full()["on"]:
+            raise Refused(f"the laptop refused it ({failed.strerror or failed})")
+
+    def hold_step(self):
+        """Every HOLD_CHECK s while full speed is on: Fn+Q ends it; otherwise put it back if something undid it."""
+        if self.hold.get("custom"):
+            mode = self.hw.mode()
+            if mode and mode != "custom":
+                log("power mode changed to", mode)
+                self.fans_off(restore_mode=False)
+                return
+        if self.hw.fan_full()["on"] is False:
+            try:
+                wr(self.hw.file("legion", "fan_fullspeed"), 1)
+            except (OSError, TypeError):
+                pass
+
+    # ---------- graphics ----------
+
+    def graphics(self):
+        now = self.hw.graphics()
+        if now is None and not self.hw.file("legion", "gsync"):
+            return {"available": False, "mode": None, "pending": None}
+        g = load(GRAPHICS)
+        if not g and now:
+            g = {"boot": now, "asked": None}
+            save(GRAPHICS, g)
+        g = g or {}
+        asked = g.get("asked")
+        return {"available": True, "mode": g.get("boot") or now, "pending": asked if asked and asked != g.get("boot") else None}
+
+    def set_graphics(self, mode):
+        self.graphics()                              # notes what this boot started with
+        self.hw.set_graphics(mode)
+        save(GRAPHICS, dict(load(GRAPHICS) or {"boot": None}, asked=mode))
+
+    # ---------- the questions ----------
+
+    def status(self):
+        rtx = self.hw.rtx()
+        fan = self.hw.fan_full()
+        return {"service": "running", "version": self.version, "laptop": self.hw.model(),
+                "driver": {"legion": bool(self.hw.legion()), "ideapad": bool(self.hw.ideapad())},
+                "mode": self.hw.mode(), "modes": self.hw.modes(),
+                "switches": {**{k: self.hw.switch(k) for k in SWITCHES},
+                             "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
+                "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
+                "vantage": os.path.exists(VANTAGE)}
+
+    def set(self, key, value):
+        if key == "mode":
+            if self.hold and value != "custom":      # full speed can't outlive Custom mode here
+                self.fans_off(restore_mode=False)
+            self.hw.set_mode(value)
+        elif key == "graphics":
+            self.set_graphics(value)
+        elif not isinstance(value, bool):
+            raise Refused("the value has to be on or off")
+        elif key == "fan_full":
+            self.fans_on() if value else self.fans_off()
+        elif key in SWITCHES:
+            self.hw.set_switch(key, value)
+        else:
+            raise Refused(f"there's no setting called {key}")
+        log("set", key, "=", value)
+
+    def answer(self, line):
+        try:
+            q = json.loads(line)
+            if q["cmd"] == "status":
+                return self.status()
+            if q["cmd"] == "set":
+                self.set(str(q["key"]), q["value"])
+                return {"ok": True}
+            return {"ok": False, "error": "unknown command"}
+        except Refused as e:
+            return {"ok": False, "error": str(e)}
+        except (ValueError, KeyError, TypeError):
+            return {"ok": False, "error": "bad request"}
+        except Exception as e:                       # one odd reply from a driver never stops the service
+            log("error:", repr(e))
+            return {"ok": False, "error": str(e)}
+
+    def talk(self, conn):
+        with conn:
+            conn.settimeout(2)
+            data = b""
+            try:
+                while b"\n" not in data and len(data) < 4096:
+                    part = conn.recv(4096)
+                    if not part:
+                        break
+                    data += part
+                if data:
+                    conn.sendall(json.dumps(self.answer(data)).encode() + b"\n")
+            except OSError:
+                pass
+
+    def run(self):
+        try:
+            os.unlink(SOCK)
+        except FileNotFoundError:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old = os.umask(0o117)
+        srv.bind(SOCK)
+        os.umask(old)
+        try:
+            os.chown(SOCK, -1, grp.getgrnam("wheel").gr_gid)
+        except (KeyError, PermissionError) as e:
+            log("the socket stays root-only:", e)
+        srv.listen(8)
+        srv.setblocking(False)
+        wake_r, wake_w = os.pipe()
+        os.set_blocking(wake_w, False)
+        signal.set_wakeup_fd(wake_w)
+
+        def quit_(*_):
+            self.stop = True
+        signal.signal(signal.SIGTERM, quit_)
+        signal.signal(signal.SIGINT, quit_)
+        self.graphics()                              # note this boot's graphics mode
+        log("Legion Control", self.version, "ready; Legion driver:", self.hw.legion() or "not loaded")
+        next_hold = 0
+        while not self.stop:
+            ready = select.select([srv, wake_r], [], [], HOLD_CHECK if self.hold else None)[0]
+            if srv in ready:
+                try:
+                    self.talk(srv.accept()[0])
+                except BlockingIOError:
+                    pass
+            if self.hold and time.monotonic() >= next_hold:
+                self.hold_step()
+                next_hold = time.monotonic() + HOLD_CHECK
+        if self.hold:                                # never leave the fans roaring with nobody in charge
+            self.fans_off()
+        srv.close()
+        os.unlink(SOCK)
+
+
+if __name__ == "__main__":
+    Service().run()
