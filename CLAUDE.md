@@ -17,12 +17,15 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 ## Rules
 
 - **Never wake the RTX to read something.** No nvidia-smi, no PCI config space, never `notify_dgpu`.
-- No overclocking or power limits: his `legion-system` (stability-tester, `tools/legion/`) owns those, and CPU
+- No overclocking or power limits of our own: his `legion-system` (stability-tester, `tools/legion/`) owns those, and CPU
   caps, fan boost and power-profiles-daemon per mode. `legion-fn` owns the Fn keys' on-screen display.
 - Full-speed fans: KWCN firmware answers EBUSY outside Custom mode. `/run/laptop-control/fan-full` tells
   `legion-system` to leave the fans alone.
 - Not a Legion: `sync_kde()` sets power-profiles-daemon after a mode change, because it didn't follow
   `platform_profile` by itself on the V14 (seen 2026-12-22 with 0.2.0).
+- V14 (83HD) `power_limits`: runs thermald, which applies Lenovo's own table per mode (odvp8 performance, odvp9 quiet).
+  Performance also needs odvp15 (CPU type) = 6; the kernel's DYTC reset (0x1ff, "balanced") clears it until a restart.
+  Seen 2026-12-22: 6 after a clean start, 0 later; 18 W in Performance without thermald. Never start thermald on the Legion.
 - `winkey` is 1 while the key works; `gsync` is 1 for hybrid. The kernel's `platform_profile` never accepts
   `custom`, the driver's `powermode` (255) does.
 - `igpumode` (disconnecting the RTX while running) is left out: `legion-system` wakes a missing card at boot, and
@@ -35,4 +38,4 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 
 Legion: everything. V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work
 from the terminal; it offers `conservation_mode`, `fn_lock`, `usb_charging`. Still open there: the app, the widget, and
-0.2.1's KDE power profile sync.
+0.2.1's KDE power profile sync, and 0.3.0's power limits (does thermald reach 26 W in Performance?).

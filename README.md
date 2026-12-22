@@ -17,11 +17,19 @@ there is one, and the kernel's `ideapad_acpi`. It never wakes the RTX just to re
 | USB charging while off | `VPC2004:00/usb_charging` |
 | Graphics mode, hybrid or RTX only (after a restart) | `PNP0C09:00/gsync` |
 
-Overclocking and power limits are left out on purpose: `legion-system` manages those.
+Overclocking and power limits of your own are left out on purpose: on the Legion, `legion-system` manages those.
 
 **On the V14 G5 IRL**, which has no Legion driver or RTX, the power mode comes from the kernel's `platform_profile`, and
 only the settings its drivers offer are shown. Changing the mode also sets KDE's power profile to match (on the Legion,
 `legion-system` does that). Other Lenovo laptops work the same way.
+
+**Lenovo's power limits (V14 G5 only).** A power mode there only raises a flag; Intel's thermal software has to read it
+and set the CPU's power from Lenovo's table in the BIOS. On Linux that's `thermald`. The service switches it on the first
+time it runs, and the "Lenovo's power limits" switch turns it off and on after that. Never used on the Legion. Long-term
+limits for the i7: Quiet up to 16 W, Balanced 18 W, Performance 26 W.
+
+Known fault: `ideapad-laptop` (still so in the Linux 7.4 source) clears the CPU type in the BIOS when it switches to Balanced, and Performance
+then gets Balanced's limits until the next restart. The app shows the limit in use and says when this has happened.
 
 Called Legion Control before 0.2.0.
 

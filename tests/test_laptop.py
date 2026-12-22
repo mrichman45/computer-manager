@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(os.path.dirname(HERE), "app")
 TMP = tempfile.mkdtemp(prefix="legion-test-")
 os.environ.update(LAPTOP_CONTROL_SYS=f"{TMP}/sys", LAPTOP_CONTROL_RUN=f"{TMP}/run", LAPTOP_CONTROL_LIB=APP,
-                  LAPTOP_CONTROL_ROOT=f"{TMP}/root")
+                  LAPTOP_CONTROL_ROOT=f"{TMP}/root", LAPTOP_CONTROL_STATE=f"{TMP}/state")
 sys.path.insert(0, APP)
 sys.dont_write_bytecode = True
 import hw
@@ -51,7 +51,7 @@ def firmware(path, value):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        for d in ("sys", "run", "root"):
+        for d in ("sys", "run", "root", "state"):
             shutil.rmtree(f"{TMP}/{d}", ignore_errors=True)
         for n, v in dict(powermode=2, fan_fullspeed=0, fan_unlock=0, battery_conservation=1, rapidcharge=0, overdrive=1,
                          winkey=1, touchpad=1, gsync=1, igpumode=0, notify_dgpu="").items():
@@ -92,7 +92,7 @@ class Settings(Base):
         self.assertEqual((st["mode"], st["rtx"], st["graphics"]["mode"]), ("balanced", "suspended", "hybrid"))
         self.assertEqual({k: v["on"] for k, v in st["switches"].items()},
                          dict(charge_limit=True, rapid_charge=False, overdrive=True, fn_lock=False, win_lock=False,
-                              touchpad=True, usb_charging=True, fan_full=False))
+                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None))
         self.assertEqual(st["battery"], dict(percent=79, state="Not charging", charger=True, watts=0.0, health=90))
         self.assertEqual((st["sensors"]["cpu_temp"], [f["rpm"] for f in st["sensors"]["fans"]]), (51, [1900, 2000]))
 
@@ -170,6 +170,73 @@ class OtherLenovo(Base):
         for q in (dict(key="charge_limit", value=False), dict(key="mode", value="performance")):
             self.assertEqual(s.answer(json.dumps(dict(q, cmd="set"))), {"ok": True})
         self.assertEqual(get(f"{IDEAPAD}/conservation_mode"), "0")
+
+
+class PowerLimits(Base):
+    """V14 G5: thermald applies Lenovo's limits, and the kernel can lose the CPU type they need."""
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(LEGION); shutil.rmtree(GPU)
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        put(f"{SYS}/class/dmi/id/product_name", "83HD")
+        self.flag = f"{SYS}/bus/platform/devices/INTC10A0:00/odvp15"
+        put(self.flag, 6)
+        put(f"{SYS}/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", 26000000)
+        self.cg, self.log = f"{SYS}/fs/cgroup/system.slice/thermald.service", f"{TMP}/systemctl.log"
+        self.old = hw.THERMALD, hw.SYSTEMCTL
+        hw.THERMALD, hw.SYSTEMCTL = f"{TMP}/thermald.service", f"{TMP}/systemctl"
+        put(hw.THERMALD, "")
+        put(hw.SYSTEMCTL, f'#!/bin/sh\necho "$@" >> {self.log}\n[ $1 = enable ] && mkdir -p {self.cg} || rmdir {self.cg}')
+        os.chmod(hw.SYSTEMCTL, 0o755)
+        self.s = daemon.Service()
+
+    def tearDown(self):
+        hw.THERMALD, hw.SYSTEMCTL = self.old
+        if os.path.exists(self.log):
+            os.unlink(self.log)
+        super().tearDown()
+
+    def lim(self):
+        return self.s.status()["switches"]["power_limits"]
+
+    def ask(self, on):
+        return self.s.answer(json.dumps({"cmd": "set", "key": "power_limits", "value": on}))
+
+    def test_switch_and_first_time(self):
+        self.assertEqual(self.lim(), {"available": True, "on": False, "watts": 26, "full": True})
+        self.s.limits_first_time()
+        self.assertTrue(self.lim()["on"])
+        self.assertEqual(self.ask(False), {"ok": True})
+        self.s.limits_first_time()                   # switched off by the user: stays off
+        self.assertFalse(self.lim()["on"])
+        self.assertEqual(self.ask(True), {"ok": True})
+        self.assertEqual([l.split()[0] for l in get(self.log).splitlines()], ["enable", "disable", "enable"])
+
+    def test_lost_cpu_type(self):
+        put(self.flag, 0)
+        self.assertIs(self.lim()["full"], False)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.show(self.s.status())
+        self.assertIn("until you restart", out.getvalue())
+
+    def test_not_installed(self):
+        os.unlink(hw.THERMALD)
+        self.s.limits_first_time()
+        self.assertIn("pacman -S thermald", self.ask(True)["error"])
+        self.assertFalse(os.path.exists(self.log))
+        put(hw.THERMALD, "")
+        self.s.limits_first_time()                   # tried again once it's there
+        self.assertTrue(self.lim()["on"])
+
+    def test_never_elsewhere(self):
+        for version, kind in (("Legion Pro 7 16IRX8H", "82WQ"), ("Legion Pro 7 16IRX8H", "83HD"), ("Lenovo V15", "83XX")):
+            put(f"{SYS}/class/dmi/id/product_version", version); put(f"{SYS}/class/dmi/id/product_name", kind)
+            s = daemon.Service()
+            s.limits_first_time()
+            self.assertFalse(s.status()["switches"]["power_limits"]["available"])
+            self.assertFalse(s.answer(json.dumps({"cmd": "set", "key": "power_limits", "value": True}))["ok"])
+        self.assertFalse(os.path.exists(self.log))
 
 
 class KdePowerProfile(Base):

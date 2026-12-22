@@ -24,6 +24,7 @@ Kirigami.ApplicationWindow {
     // a Legion explains what its driver is missing; other laptops only show what they have
     function shown(key) { return isLegion || sw(key).available }
     readonly property var switches: st.switches || ({})
+    readonly property var limits: sw("power_limits")
     readonly property var graphics: st.graphics || ({ available: false })
     readonly property var sensors: st.sensors || ({ fans: [] })
     readonly property var battery: st.battery || ({})
@@ -207,7 +208,10 @@ Kirigami.ApplicationWindow {
                                 autoExclusive: false
                                 checked: root.st.mode === modelData.key
                                 text: modelData.label
-                                QQC2.ToolTip.text: modelData.tip
+                                QQC2.ToolTip.text: !root.limits.available ? modelData.tip
+                                                   : modelData.key === "quiet" ? "Lowest noise and speed."
+                                                   : modelData.key === "performance" ? "Full speed."
+                                                   : "For everyday use. After this, Performance needs a restart to reach full power."
                                 QQC2.ToolTip.visible: hovered
                                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                                 onClicked: {
@@ -234,6 +238,11 @@ Kirigami.ApplicationWindow {
                         spacing: Kirigami.Units.largeSpacing
                         Reading { name: "CPU"; value: root.sensors.cpu_temp ? root.sensors.cpu_temp + " °C" : "–" }
                         Reading {
+                            visible: root.limits.available && !!root.limits.watts
+                            name: "CPU power limit"
+                            value: root.limits.watts + " W"
+                        }
+                        Reading {
                             visible: !!root.st.rtx
                             name: "RTX"
                             value: root.st.rtx === "suspended" ? "Asleep" : root.st.rtx === "off" ? "Off"
@@ -252,6 +261,20 @@ Kirigami.ApplicationWindow {
                             name: root.battery.charger ? "Battery, plugged in" : "Battery"
                             value: root.battery.percent !== null && root.battery.percent !== undefined ? root.battery.percent + "%" : "–"
                         }
+                    }
+                    Kirigami.InlineMessage {
+                        objectName: "limitsLost"
+                        Layout.fillWidth: true
+                        visible: root.limits.available && root.limits.on === true && root.limits.full === false
+                        type: Kirigami.MessageType.Warning
+                        text: "Performance only gets Balanced's power limits right now. Restart the laptop to fix it. Switching to Balanced sets it off, a fault in the kernel's Lenovo driver."
+                    }
+                    SwitchRow {
+                        key: "power_limits"
+                        visible: info.available
+                        name: "Lenovo's power limits"
+                        about: info.on ? "Each mode gets the CPU power Lenovo set for it. Performance is faster, warmer and louder."
+                                       : "Off, so the modes barely change the CPU's speed."
                     }
                     SwitchRow {
                         key: "fan_full"

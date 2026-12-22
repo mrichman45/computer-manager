@@ -13,6 +13,7 @@ SOCK = f"{RUN}/sock"
 HOLD = f"{RUN}/fan-full"          # exists while full speed is on; legion-system leaves the fans alone meanwhile
 GRAPHICS = f"{RUN}/graphics"      # what this boot started with, and what was asked for since (/run is empty at boot)
 VERSION_FILE = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/VERSION"
+LIMITS_SEEN = os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control") + "/power-limits-set"
 HOLD_CHECK = 2                    # seconds
 VANTAGE = "/usr/lib/vantage/daemon/vantaged.py"
 
@@ -138,6 +139,24 @@ class Service:
         self.hw.set_graphics(mode)
         save(GRAPHICS, dict(load(GRAPHICS) or {"boot": None}, asked=mode))
 
+    # ---------- Lenovo's power limits ----------
+
+    def limits_first_time(self):
+        """Switch them on once, where the modes need them; after that it's the user's choice."""
+        if os.path.exists(LIMITS_SEEN) or not self.hw.limits()["available"]:
+            return
+        try:
+            self.hw.set_limits(True, wait=0)         # this can run during startup: don't wait for another service
+            self.limits_chosen()
+            log("Lenovo's power limits switched on (thermald)")
+        except (Refused, OSError) as e:
+            log("couldn't switch Lenovo's power limits on:", e)
+
+    def limits_chosen(self):
+        os.makedirs(os.path.dirname(LIMITS_SEEN), exist_ok=True)
+        with open(LIMITS_SEEN, "w"):
+            pass
+
     # ---------- the questions ----------
 
     def status(self):
@@ -146,7 +165,7 @@ class Service:
         return {"service": "running", "version": self.version, "laptop": self.hw.model(),
                 "driver": {"legion": bool(self.hw.legion()), "ideapad": bool(self.hw.ideapad())},
                 "mode": self.hw.mode(), "modes": self.hw.modes(),
-                "switches": {**{k: self.hw.switch(k) for k in SWITCHES},
+                "switches": {**{k: self.hw.switch(k) for k in SWITCHES}, "power_limits": self.hw.limits(),
                              "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
                 "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
                 "vantage": os.path.exists(VANTAGE)}
@@ -162,6 +181,9 @@ class Service:
             raise Refused("the value has to be on or off")
         elif key == "fan_full":
             self.fans_on() if value else self.fans_off()
+        elif key == "power_limits":
+            self.hw.set_limits(value)
+            self.limits_chosen()
         elif key in SWITCHES:
             self.hw.set_switch(key, value)
         else:
@@ -225,6 +247,7 @@ class Service:
         signal.signal(signal.SIGINT, quit_)
         self.graphics()                              # note this boot's graphics mode
         log("Laptop Control", self.version, "ready; Legion driver:", self.hw.legion() or "not loaded")
+        self.limits_first_time()
         next_hold = 0
         while not self.stop:
             ready = select.select([srv, wake_r], [], [], HOLD_CHECK if self.hold else None)[0]

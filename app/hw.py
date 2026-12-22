@@ -28,6 +28,12 @@ SWITCHES = {
     "usb_charging": [("ideapad", "usb_charging", False)],
 }
 
+# Laptops where a mode only raises a flag, and Intel's thermal software sets the watts from Lenovo's table in the BIOS.
+# On Linux that's thermald. The value is the CPU type the Performance limits ask for (odvp15; 6 = i7, 4 = i5, 3 = i3).
+TABLE_LIMITS = {"83HD": (6, 4, 3)}
+THERMALD = "/usr/lib/systemd/system/thermald.service"
+SYSTEMCTL = "/usr/bin/systemctl"
+
 
 class Refused(Exception):
     """A change that didn't happen, with a sentence for the user."""
@@ -178,6 +184,45 @@ class Laptop:
         if problem:
             print("the power mode changed, but KDE's power profile didn't:", problem, flush=True)
 
+    # ---------- Lenovo's power limits (thermald) ----------
+
+    def limits(self):
+        """{"available", "on": thermald running, "watts": long-term CPU limit, "full": False once the CPU type is lost}.
+        The kernel's switch to Balanced (DYTC 0x1ff) clears the CPU type, and Performance then gets Balanced's limits
+        until the next restart."""
+        types = TABLE_LIMITS.get(rd_safe(f"{SYS}/class/dmi/id/product_name") or "")
+        flags = sorted(glob.glob(f"{SYS}/bus/platform/devices/INTC*/odvp15"))
+        if self.is_legion() or not types or not flags:
+            return {"available": False, "on": None, "watts": None, "full": None}
+        cpu = number(rd_safe(flags[0]))
+        watts = None
+        for zone in ("intel-rapl-mmio:0", "intel-rapl:0"):
+            uw = number(rd_safe(f"{SYS}/class/powercap/{zone}/constraint_0_power_limit_uw"))
+            if uw:
+                watts = round(uw / 1e6)
+                break
+        return {"available": True, "on": os.path.isdir(f"{SYS}/fs/cgroup/system.slice/thermald.service"),
+                "watts": watts, "full": None if cpu is None else cpu in types}
+
+    def set_limits(self, on, wait=5):
+        if not self.limits()["available"]:
+            raise Refused("this laptop's power modes don't work that way")
+        if on and not os.path.exists(THERMALD):
+            raise Refused("thermald isn't installed: sudo pacman -S thermald")
+        try:
+            r = subprocess.run([SYSTEMCTL, "enable" if on else "disable", "--now", "--no-block", "thermald.service"],
+                               capture_output=True, text=True, timeout=10)
+            problem = (r.stderr.strip().splitlines() or ["systemctl failed"])[-1] if r.returncode else ""
+        except (OSError, subprocess.TimeoutExpired) as e:
+            problem = str(e)
+        if problem:
+            raise Refused(problem)
+        end = time.monotonic() + wait
+        while wait and self.limits()["on"] != on:
+            if time.monotonic() > end:
+                raise Refused("thermald didn't " + ("start" if on else "stop") + ": journalctl -u thermald -b")
+            time.sleep(0.2)
+
     # ---------- fans ----------
 
     def fan_full(self):
@@ -287,4 +332,6 @@ class Laptop:
         for h in glob.glob(f"{SYS}/class/hwmon/hwmon*"):
             if rd_safe(f"{h}/name") == "legion_hwmon":
                 files += sorted(glob.glob(f"{h}/temp*_input") + glob.glob(f"{h}/fan*_input"))
+        if self.limits()["available"]:
+            files += sorted(glob.glob(f"{SYS}/bus/platform/devices/INTC*/odvp15"))
         return files + [f"{SYS}/firmware/acpi/platform_profile"]

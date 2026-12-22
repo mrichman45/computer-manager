@@ -106,6 +106,8 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            driver={"legion": False, "ideapad": True}, modes=["quiet", "balanced", "performance"],
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
+V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 26, "full": True}
+V14_LOST = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": True, "watts": 18, "full": False}))
 DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now laptop-control.service"}
 
 
@@ -183,7 +185,7 @@ if __name__ == "__main__":
     app = QGuiApplication(sys.argv)
     failed = False
     main, widget = os.path.join(ROOT, "app", "qml", "Main.qml"), os.path.join(ROOT, "plasmoid", "contents", "ui", "main.qml")
-    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"),
+    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, V14_LOST, "app-v14-lost"),
                                (widget, STATUS, "widget"), (widget, BUSY, "widget-busy"), (widget, DOWN, "widget-down")):
         w, h = run(path, status, [""], name)
         changed = [c for c in h.commands if c.startswith("laptopctl") and "status" not in c]

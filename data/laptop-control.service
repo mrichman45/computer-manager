@@ -8,6 +8,7 @@ Restart=on-failure
 RestartSec=2
 RuntimeDirectory=laptop-control
 RuntimeDirectoryPreserve=yes
+StateDirectory=laptop-control
 # No device files at all: the service cannot open /dev/nvidia*, so it can't wake the RTX that way
 PrivateDevices=yes
 ProtectSystem=strict
