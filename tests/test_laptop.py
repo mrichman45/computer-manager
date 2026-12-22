@@ -31,6 +31,8 @@ def put(path, value):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".new", "w") as f:              # never half-written: some tests write from a second thread
         f.write(f"{value}\n")
+    if os.path.exists(path):
+        shutil.copymode(path, path + ".new")
     os.replace(path + ".new", path)
 
 
