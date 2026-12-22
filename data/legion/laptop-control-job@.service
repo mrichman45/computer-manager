@@ -1,0 +1,7 @@
+[Unit]
+Description=Laptop Control: %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/laptop-control/laptop-control-job %i
+TimeoutStartSec=60

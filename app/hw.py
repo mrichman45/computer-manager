@@ -4,7 +4,7 @@ Everything goes by which files exist, so other Lenovo laptops (such as the V14 G
 Rule: never wake the RTX to read something. Every read goes through rd(), which refuses anything of the graphics
 card's except the three values the kernel answers from its own memory (RTX_SAFE), and anything NVIDIA. The write-only
 notify_dgpu file, which does wake the card, is never used."""
-import glob, os, subprocess, time
+import glob, json, os, subprocess, time
 
 SYS = os.environ.get("LAPTOP_CONTROL_SYS", "/sys")
 RTX_SAFE = ("vendor", "class", "power/runtime_status")
@@ -32,7 +32,16 @@ SWITCHES = {
 # On Linux that's thermald. The value is the CPU type the Performance limits ask for (odvp15; 6 = i7, 4 = i5, 3 = i3).
 TABLE_LIMITS = {"83HD": (6, 4, 3)}
 THERMALD = "/usr/lib/systemd/system/thermald.service"
-SYSTEMCTL = "/usr/bin/systemctl"
+SYSTEMCTL = os.environ.get("LAPTOP_CONTROL_SYSTEMCTL", "/usr/bin/systemctl")
+
+# The Legion's own extras (app/legion/), moved here from stability-tester. Other laptops never get them.
+ROOT = os.environ.get("LAPTOP_CONTROL_ROOT", "")            # tests
+STATE = os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control")
+RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
+DEBOUNCE = f"{STATE}/debounce.json"                         # the keyboard filter's options
+FILTER_UNIT = "laptop-control-debounce.service"
+FILTER_MS = (20, 100, 45)                                   # lowest, highest, normal
+LEGION_KEYS = ("camera", "rtx_audio", "keyboard_filter")
 
 
 class Refused(Exception):
@@ -184,6 +193,91 @@ class Laptop:
         if problem:
             print("the power mode changed, but KDE's power profile didn't:", problem, flush=True)
 
+    # ---------- systemd ----------
+
+    def unit_runs(self, unit):
+        return os.path.isdir(f"{SYS}/fs/cgroup/system.slice/{unit}")
+
+    def systemctl(self, *args, timeout=10):
+        try:
+            r = subprocess.run([SYSTEMCTL, *args], capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Refused(str(e)) from e
+        if r.returncode:
+            raise Refused((r.stderr.strip().splitlines() or ["systemctl failed"])[-1])
+
+    # ---------- the Legion's own extras: camera, RTX HDMI audio, keyboard filter ----------
+
+    def filter_args(self):
+        try:
+            with open(DEBOUNCE) as f:
+                v = json.load(f)
+            return [str(x) for x in v] if isinstance(v, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def filter_ms(self):
+        a = self.filter_args()
+        try:
+            return round(float(a[a.index("--ms") + 1]))
+        except (ValueError, IndexError):
+            return FILTER_MS[2]
+
+    def extra(self, key):
+        if not self.is_legion():
+            return {"available": False, "on": None}
+        if key == "camera":
+            return {"available": True, "on": not os.path.exists(f"{ROOT}/var/lib/webcam-switch/off")}
+        if key == "rtx_audio":                       # the flag only: never touches the card
+            managed = os.path.exists(f"{STATE}/rtx-audio-managed")
+            return {"available": True, "on": not managed or os.path.exists(f"{ROOT}/etc/rtx-hdmi-audio")}
+        return {"available": True, "on": self.unit_runs(FILTER_UNIT), "ms": self.filter_ms()}
+
+    def job(self, name):
+        """Something this service may not do itself; see laptop-control-job."""
+        if not self.is_legion():
+            raise Refused("this only works on a Legion")
+        try:
+            self.systemctl("start", f"laptop-control-job@{name}.service", timeout=60)
+        except Refused as e:
+            try:
+                with open(f"{RUN}/job-error") as f:
+                    raise Refused(f.read().strip() or str(e)) from e
+            except OSError:
+                raise e
+
+    def set_extra(self, key, on):
+        if not self.is_legion():
+            raise Refused("this only works on a Legion")
+        if key == "keyboard_filter":
+            self.systemctl("enable" if on else "disable", "--now", FILTER_UNIT)
+        else:
+            self.job(f"{'camera' if key == 'camera' else 'rtx-audio'}-{'on' if on else 'off'}")
+        if self.extra(key)["on"] != on:
+            raise Refused("it didn't change")
+
+    def set_filter_ms(self, ms):
+        if not self.is_legion():
+            raise Refused("this only works on a Legion")
+        if isinstance(ms, bool) or not isinstance(ms, int) or not FILTER_MS[0] <= ms <= FILTER_MS[1]:
+            raise Refused(f"the time has to be {FILTER_MS[0]} to {FILTER_MS[1]} ms")
+        a = self.filter_args()
+        while "--ms" in a:
+            i = a.index("--ms")
+            del a[i:i + 2]
+        os.makedirs(STATE, exist_ok=True)
+        with open(DEBOUNCE + ".tmp", "w") as f:
+            json.dump(["--ms", str(ms), *a], f)
+        os.replace(DEBOUNCE + ".tmp", DEBOUNCE)
+        if self.unit_runs(FILTER_UNIT):
+            self.systemctl("restart", FILTER_UNIT)
+
+    def allow_serial(self):
+        """Fn+N shows the serial number, like Windows; the kernel makes it root-only at every boot."""
+        p = f"{SYS}/class/dmi/id/product_serial"
+        if self.is_legion() and os.path.exists(p):
+            os.chmod(p, 0o444)
+
     # ---------- Lenovo's power limits (thermald) ----------
 
     def limits(self):
@@ -201,7 +295,7 @@ class Laptop:
             if uw:
                 watts = round(uw / 1e6)
                 break
-        return {"available": True, "on": os.path.isdir(f"{SYS}/fs/cgroup/system.slice/thermald.service"),
+        return {"available": True, "on": self.unit_runs("thermald.service"),
                 "watts": watts, "full": None if cpu is None else cpu in types}
 
     def set_limits(self, on, wait=5):
@@ -209,14 +303,7 @@ class Laptop:
             raise Refused("this laptop's power modes don't work that way")
         if on and not os.path.exists(THERMALD):
             raise Refused("thermald isn't installed: sudo pacman -S thermald")
-        try:
-            r = subprocess.run([SYSTEMCTL, "enable" if on else "disable", "--now", "--no-block", "thermald.service"],
-                               capture_output=True, text=True, timeout=10)
-            problem = (r.stderr.strip().splitlines() or ["systemctl failed"])[-1] if r.returncode else ""
-        except (OSError, subprocess.TimeoutExpired) as e:
-            problem = str(e)
-        if problem:
-            raise Refused(problem)
+        self.systemctl("enable" if on else "disable", "--now", "--no-block", "thermald.service")
         end = time.monotonic() + wait
         while wait and self.limits()["on"] != on:
             if time.monotonic() > end:

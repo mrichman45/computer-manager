@@ -1,0 +1,22 @@
+[Unit]
+Description=Laptop Control: stop worn keyboard switches from typing letters twice
+Wants=modprobe@uinput.service
+After=modprobe@uinput.service
+Conflicts=key-debounce.service
+# if it keeps failing, give up: the keyboards then simply work unfiltered
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/laptop-control/legion/key-debounce --config /var/lib/laptop-control/debounce.json
+Restart=on-failure
+RestartSec=3
+# it sees key presses, so it gets no network and can't write anywhere
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

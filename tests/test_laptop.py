@@ -6,7 +6,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(os.path.dirname(HERE), "app")
 TMP = tempfile.mkdtemp(prefix="legion-test-")
 os.environ.update(LAPTOP_CONTROL_SYS=f"{TMP}/sys", LAPTOP_CONTROL_RUN=f"{TMP}/run", LAPTOP_CONTROL_LIB=APP,
-                  LAPTOP_CONTROL_ROOT=f"{TMP}/root", LAPTOP_CONTROL_STATE=f"{TMP}/state")
+                  LAPTOP_CONTROL_ROOT=f"{TMP}/root", LAPTOP_CONTROL_STATE=f"{TMP}/state",
+                  LAPTOP_CONTROL_HOME=f"{TMP}/home", LAPTOP_CONTROL_SYSTEMCTL=f"{TMP}/systemctl")
 sys.path.insert(0, APP)
 sys.dont_write_bytecode = True
 import hw
@@ -19,7 +20,7 @@ def script(name):
     return mod
 
 
-daemon, cli = script("laptopctld"), script("laptopctl")
+daemon, cli, jobs = script("laptopctld"), script("laptopctl"), script("laptop-control-job")
 SYS = f"{TMP}/sys"
 LEGION, IDEAPAD = f"{SYS}/bus/platform/devices/PNP0C09:00", f"{SYS}/bus/platform/devices/VPC2004:00"
 GPU = f"{SYS}/bus/pci/devices/0000:01:00.0"
@@ -28,8 +29,9 @@ real_wr = hw.wr
 
 def put(path, value):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path + ".new", "w") as f:              # never half-written: some tests write from a second thread
         f.write(f"{value}\n")
+    os.replace(path + ".new", path)
 
 
 def get(path):
@@ -51,7 +53,7 @@ def firmware(path, value):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        for d in ("sys", "run", "root", "state"):
+        for d in ("sys", "run", "root", "state", "home"):
             shutil.rmtree(f"{TMP}/{d}", ignore_errors=True)
         for n, v in dict(powermode=2, fan_fullspeed=0, fan_unlock=0, battery_conservation=1, rapidcharge=0, overdrive=1,
                          winkey=1, touchpad=1, gsync=1, igpumode=0, notify_dgpu="").items():
@@ -92,7 +94,7 @@ class Settings(Base):
         self.assertEqual((st["mode"], st["rtx"], st["graphics"]["mode"]), ("balanced", "suspended", "hybrid"))
         self.assertEqual({k: v["on"] for k, v in st["switches"].items()},
                          dict(charge_limit=True, rapid_charge=False, overdrive=True, fn_lock=False, win_lock=False,
-                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None))
+                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None, camera=True, rtx_audio=True, keyboard_filter=False))
         self.assertEqual(st["battery"], dict(percent=79, state="Not charging", charger=True, watts=0.0, health=90))
         self.assertEqual((st["sensors"]["cpu_temp"], [f["rpm"] for f in st["sensors"]["fans"]]), (51, [1900, 2000]))
 
@@ -170,6 +172,126 @@ class OtherLenovo(Base):
         for q in (dict(key="charge_limit", value=False), dict(key="mode", value="performance")):
             self.assertEqual(s.answer(json.dumps(dict(q, cmd="set"))), {"ok": True})
         self.assertEqual(get(f"{IDEAPAD}/conservation_mode"), "0")
+
+
+FAKE_SYSTEMCTL = """#!/bin/bash
+echo "$@" >> TMP/systemctl.log
+user=; [ "$1" = --user ] && { user=1; shift; }
+verb=$1; unit=${@: -1}; cg=TMP/sys/fs/cgroup/system.slice/$unit; wants=TMP/home/.config/systemd/user/graphical-session.target.wants
+case "$verb$user" in
+  enable|restart) mkdir -p $cg ;; disable) rm -rf $cg ;;
+  enable1) mkdir -p $wants; ln -sf x $wants/$unit ;; disable1) rm -f $wants/$unit ;;
+  is-enabled) [ -e TMP/old-filter-on ] ;;
+  start) j=${unit#*@}; python3 -B TMP/runjob "${j%.service}" ;;
+esac
+""".replace("TMP", TMP)
+
+
+class LegionExtras(Base):
+    """Camera, RTX HDMI audio, keyboard filter, Lenovo keys: through the real daemon, job and CLI; systemctl is fake."""
+    def setUp(self):
+        super().setUp()
+        put(f"{TMP}/systemctl", FAKE_SYSTEMCTL); os.chmod(f"{TMP}/systemctl", 0o755)
+        root, lib = f"{TMP}/root", f"{TMP}/lib"
+        shutil.rmtree(lib, ignore_errors=True)
+        os.makedirs(f"{lib}/legion"); shutil.copy(f"{APP}/hw.py", lib)
+        flags = {"webcam": (f"{root}/var/lib/webcam-switch/off", "off"), "rtx-hdmi-audio": (f"{root}/etc/rtx-hdmi-audio", "on")}
+        for name, (flag, when) in flags.items():
+            put(f"{lib}/legion/{name}", f'#!/bin/sh\nmkdir -p {os.path.dirname(flag)}; if [ $1 = {when} ]; then touch {flag}; else rm -f {flag}; fi')
+            os.chmod(f"{lib}/legion/{name}", 0o755)
+        put(f"{TMP}/runjob", f'import os, runpy\nos.environ["LAPTOP_CONTROL_LIB"] = "{lib}"\nrunpy.run_path("{APP}/laptop-control-job", run_name="__main__")')
+        for f in ("systemctl.log", "old-filter-on"):
+            if os.path.exists(f"{TMP}/{f}"):
+                os.unlink(f"{TMP}/{f}")
+        self.s = daemon.Service()
+        self.old_ask = cli.ask
+        cli.ask = lambda q, timeout=0: json.loads(json.dumps(self.s.answer(json.dumps(q))))
+
+    def tearDown(self):
+        cli.ask = self.old_ask
+        super().tearDown()
+
+    def on(self, key):
+        return cli.status()["switches"][key]["on"]
+
+    def run_cli(self, *a):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(list(a))
+        return rc, out.getvalue() + err.getvalue()
+
+    def test_switches(self):
+        self.assertTrue(self.on("rtx_audio"))            # never switched here: the kernel's normal state
+        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys"):
+            for want in ("off", "on", "off"):
+                rc, out = self.run_cli("set", key, want)
+                self.assertEqual((key, rc, self.on(key)), (key, 0, want == "on"), out)
+
+    def test_filter_time_keeps_other_options(self):
+        put(hw.DEBOUNCE, '["--key", "B=125", "--ms", "45"]')
+        self.run_cli("set", "keyboard_filter", "on")
+        self.assertEqual(self.run_cli("filter-ms", "60")[0], 0)
+        self.assertEqual(json.loads(get(hw.DEBOUNCE)), ["--ms", "60", "--key", "B=125"])
+        self.assertEqual(cli.status()["switches"]["keyboard_filter"]["ms"], 60)
+        self.assertIn("restart laptop-control-debounce.service", get(f"{TMP}/systemctl.log"))
+        for bad in (5, 500, True, "60"):
+            self.assertFalse(self.s.answer(json.dumps({"cmd": "set", "key": "filter_ms", "value": bad}))["ok"])
+
+    def old_install(self, auto=True):
+        root = f"{TMP}/root"
+        for f in jobs.OLD_FILES + [jobs.RTX_TOOL] + ([jobs.RTX_AUTO] if auto else []):
+            if not f.endswith(".d"):
+                put(root + f, "old")
+        put(root + jobs.OLD_UNIT, "[Service]\nExecStart=/usr/bin/python3 /usr/local/bin/key-debounce")
+        put(f"{root}{jobs.OLD_UNIT}.d/keys.conf", "[Service]\nExecStart=\nExecStart=/usr/bin/python3 /usr/local/bin/key-debounce --key B=125 --skip \"My Pad\"")
+        put(f"{root}/var/lib/webcam-switch/off", "")
+        units = f"{TMP}/home/.config/systemd/user"
+        put(f"{units}/legion-fn.service", "old"); os.makedirs(f"{units}/graphical-session.target.wants")
+        os.symlink("x", f"{units}/graphical-session.target.wants/legion-fn.service")
+
+    def test_transfer_keeps_settings(self):
+        self.old_install(); put(f"{TMP}/old-filter-on", "")
+        rc, out = self.run_cli("transfer")
+        self.assertEqual(rc, 0, out)
+        root = f"{TMP}/root"
+        self.assertEqual([f for f in jobs.OLD_FILES if os.path.lexists(root + f)], [])
+        self.assertTrue(os.path.exists(root + jobs.RTX_TOOL))         # the automatic script needs it
+        self.assertEqual(json.loads(get(hw.DEBOUNCE)), ["--key", "B=125", "--skip", "My Pad"])
+        self.assertEqual({k: self.on(k) for k in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys")},
+                         dict(camera=False, rtx_audio=False, keyboard_filter=True, lenovo_keys=True))
+        self.assertFalse(os.path.lexists(f"{TMP}/home/.config/systemd/user/graphical-session.target.wants/legion-fn.service"))
+        self.assertEqual(len([f for f in os.listdir(f"{TMP}/state") if f.startswith("legion-backup")]), 1)
+        self.run_cli("set", "keyboard_filter", "off"); self.run_cli("set", "lenovo_keys", "off")
+        self.assertEqual(self.run_cli("transfer")[0], 0)              # again: what you switched off stays off
+        self.assertEqual((self.on("keyboard_filter"), self.on("lenovo_keys")), (False, False))
+
+    def test_transfer_leaves_a_filter_that_was_off(self):
+        self.old_install(auto=False)
+        self.assertEqual(self.run_cli("transfer")[0], 0)
+        self.assertFalse(self.on("keyboard_filter"))
+        self.assertFalse(os.path.exists(f"{TMP}/root{jobs.RTX_TOOL}"))
+
+    def test_fresh_laptop(self):
+        self.assertEqual(self.run_cli("transfer")[0], 0)
+        self.assertEqual({k: self.on(k) for k in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys")},
+                         dict(camera=True, rtx_audio=True, keyboard_filter=True, lenovo_keys=True))
+
+    def test_job_error_reaches_the_user(self):
+        put(f"{TMP}/lib/legion/webcam", "#!/bin/sh\necho no camera today; exit 1")
+        rc, out = self.run_cli("set", "camera", "off")
+        self.assertEqual(rc, 1); self.assertIn("no camera today", out)
+
+    def test_never_on_the_v14(self):
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        self.old_install()
+        st = cli.status()["switches"]
+        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys"):
+            self.assertFalse(st[key]["available"])
+            self.assertEqual(self.run_cli("set", key, "off")[0], 1)
+        self.assertFalse(self.s.answer('{"cmd": "transfer"}')["ok"])
+        self.assertIn("Nothing to do", self.run_cli("transfer")[1])
+        self.assertTrue(os.path.exists(f"{TMP}/root{jobs.OLD_UNIT}"))
+        self.assertFalse(os.path.exists(f"{TMP}/systemctl.log"))
 
 
 class PowerLimits(Base):

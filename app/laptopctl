@@ -13,6 +13,13 @@
         win_lock       Windows key lock (on = the key does nothing)
         touchpad       touchpad
         usb_charging   charge devices over USB while the laptop is off
+     Legion only:
+        camera         the built-in camera; off is remembered
+        rtx_audio      sound through a monitor on the RTX (on keeps the RTX awake)
+        keyboard_filter  no double letters from worn keys on connected keyboards
+        lenovo_keys    what Fn+R, Fn+N... do, and the pop-ups for them
+  laptopctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
+  laptopctl transfer                                    Legion: take these over from Checkup's own copies
   laptopctl graphics hybrid|discrete                    after the next restart
   laptopctl check                                       list the drivers' values; on a Legion, prove that reading
                                                         them never wakes the RTX
@@ -29,7 +36,12 @@ ROOT = os.environ.get("LAPTOP_CONTROL_ROOT", "")            # tests
 BACKUP = "/var/lib/laptop-control/vantage-backup.tar.gz"
 NAMES = {"power_limits": "Lenovo's power limits", "fan_full": "Fans at full speed", "charge_limit": "Charge limit", "rapid_charge": "Rapid charging",
          "overdrive": "Display overdrive", "fn_lock": "Fn lock", "win_lock": "Windows key lock",
-         "touchpad": "Touchpad", "usb_charging": "USB charging when off"}
+         "touchpad": "Touchpad", "usb_charging": "USB charging when off",
+         "camera": "Camera", "rtx_audio": "RTX HDMI audio", "keyboard_filter": "Keyboard filter", "lenovo_keys": "Lenovo keys"}
+FN_UNIT, OLD_FN = "laptop-control-fn.service", "legion-fn.service"
+HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
+USER_UNITS = f"{HOME}/.config/systemd/user"
+OLD_WIDGET = "org.webcamswitch.widget"
 VANTAGE_UNITS = ["vantaged.service", "vantage-gpu-patch.path", "vantage-gpu-patch.service"]
 # what its Makefile installs, plus the GPU patch
 VANTAGE_FILES = [
@@ -42,10 +54,10 @@ VANTAGE_FILES = [
     "/etc/systemd/system/vantage-gpu-patch.service"]
 
 
-def ask(q):
+def ask(q, timeout=15):
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(15)
+            s.settimeout(timeout)
             s.connect(SOCK)
             s.sendall(json.dumps(q).encode() + b"\n")
             data = b""
@@ -85,8 +97,79 @@ def kde_touchpad(on):
                   f"<{str(on).lower()}>")
 
 
+def user_systemctl(*args):
+    try:
+        r = subprocess.run([os.environ.get("LAPTOP_CONTROL_SYSTEMCTL", "/usr/bin/systemctl"), "--user", *args],
+                           capture_output=True, text=True, timeout=15)
+        return "" if r.returncode == 0 else (r.stderr.strip().splitlines() or ["systemctl failed"])[-1]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+
+
+def lenovo_keys(st):
+    """legion-fn runs in your own session, so this command looks after it, not the root service."""
+    legion = bool(st.get("laptop", {}).get("legion"))
+    return {"available": legion,
+            "on": os.path.lexists(f"{USER_UNITS}/graphical-session.target.wants/{FN_UNIT}") if legion else None}
+
+
+def status():
+    st = ask({"cmd": "status"})
+    if "switches" in st:
+        st["switches"]["lenovo_keys"] = lenovo_keys(st)
+    return st
+
+
+def set_lenovo_keys(on):
+    st = ask({"cmd": "status"})
+    if "switches" not in st:
+        return st
+    if not st["laptop"]["legion"]:
+        return {"ok": False, "error": "this only works on a Legion"}
+    problem = user_systemctl("enable" if on else "disable", "--now", FN_UNIT)
+    return {"ok": not problem, "error": problem} if problem else {"ok": True}
+
+
+def transfer():
+    """Checkup's copies of the Legion extras -> the ones in this package. Settings are kept, the old files backed up."""
+    if os.geteuid() == 0 and not ROOT:
+        print("Run it as yourself, without sudo: part of it is in your own session.", file=sys.stderr)
+        return 1
+    st = status()
+    if "switches" not in st:
+        print(st.get("error"), file=sys.stderr)
+        return 1
+    if not st["laptop"]["legion"]:
+        print("Nothing to do: these only apply to a Legion.")
+        return 0
+    had_fn = os.path.exists(f"{USER_UNITS}/{OLD_FN}")
+    fn_on = os.path.lexists(f"{USER_UNITS}/graphical-session.target.wants/{OLD_FN}")
+    first = not os.path.exists(os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control") + "/legion-transferred")
+    r = ask({"cmd": "transfer"}, 90)
+    if not r.get("ok"):
+        print("Not transferred:", r.get("error"), file=sys.stderr)
+        return 1
+    if had_fn:
+        user_systemctl("disable", "--now", OLD_FN)
+        os.unlink(f"{USER_UNITS}/{OLD_FN}")
+    user_systemctl("daemon-reload")
+    if fn_on or (first and not had_fn):
+        problem = user_systemctl("enable", "--now", FN_UNIT)
+        if problem:
+            print("The Lenovo keys didn't start:", problem, file=sys.stderr)
+            return 1
+    if os.path.isdir(f"{HOME}/.local/share/plasma/plasmoids/{OLD_WIDGET}"):
+        try:
+            subprocess.run(["kpackagetool6", "-t", "Plasma/Applet", "-r", OLD_WIDGET], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print("Couldn't remove the old Webcam Switch widget:", e, file=sys.stderr)
+    print("Done. Laptop Control now runs the camera switch, RTX HDMI audio, keyboard filter and Lenovo keys.\n"
+          "If your panel shows a broken Webcam Switch, right-click it and remove it: the camera is in Laptop Control now.")
+    return 0
+
+
 def change(key, value, as_json):
-    r = ask({"cmd": "set", "key": key, "value": value})
+    r = set_lenovo_keys(value) if key == "lenovo_keys" else ask({"cmd": "set", "key": key, "value": value}, 90)
     if r.get("ok") and key == "touchpad":
         kde_touchpad(value)
     if as_json:
@@ -108,8 +191,8 @@ def show(st):
         print("The Legion driver isn't loaded, so most settings are missing: sudo modprobe legion_laptop")
     print(f"{'Power mode':<24}{st['mode'] or '?'}")
     for k, name in NAMES.items():
-        v = sw[k]
-        if not v["available"] and (k == "power_limits" or not st["laptop"]["legion"]):
+        v = sw.get(k) or {"available": False, "on": None}
+        if not v["available"] and (k in ("power_limits", "lenovo_keys") or not st["laptop"]["legion"]):
             continue                                # a Legion lists what its driver is missing; others what they have
         print(f"{name:<24}" + ("not offered by the driver" if not v["available"] else
                                "?" + (f" ({v['error']})" if v.get("error") else "") if v["on"] is None else
@@ -219,7 +302,7 @@ def main(argv):
     as_json = "--json" in argv
     a = [x for x in argv if x != "--json"]
     if a == [] or a == ["status"]:
-        st = ask({"cmd": "status"})
+        st = status()
         if as_json:
             print(json.dumps(st))
             return 0
@@ -230,6 +313,10 @@ def main(argv):
         return change("graphics", a[1], as_json)
     if a[0] == "set" and len(a) == 3 and a[1] in NAMES and a[2] in ("on", "off"):
         return change(a[1], a[2] == "on", as_json)
+    if a[0] == "filter-ms" and len(a) == 2 and a[1].isdigit():
+        return change("filter_ms", int(a[1]), as_json)
+    if a == ["transfer"]:
+        return transfer()
     if a == ["check"]:
         return check()
     if a[0] == "remove-vantage" and a[1:] in ([], ["--dry-run"]):

@@ -12,6 +12,9 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   `/run/laptop-control/sock` (root:wheel 0660). Idle unless asked, except the 2 s check while the fans are held.
 - `app/laptopctl`: CLI, also what the app and widget run. Sets KDE's touchpad switch over D-Bus. `check`,
   `remove-vantage`.
+- `app/legion/`, `data/legion/`: Legion-only extras moved from stability-tester (0.4.0): webcam, rtx-hdmi-audio,
+  key-debounce, legion-fn. Everything checks `is_legion()`; the udev rules check the model too.
+- `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
 ## Rules
@@ -35,6 +38,9 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 - He uses fish: no heredocs in commands for him.
 
 ## Not yet tested on the real laptops
+
+0.4.0's Legion extras and `laptopctl transfer`. `rtx-hdmi-auto` exists only on the Legion (never in a repo), so transfer
+leaves `/usr/local/bin/rtx-hdmi-audio` in place while it's there.
 
 Legion: everything. V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work
 from the terminal; it offers `conservation_mode`, `fn_lock`, `usb_charging`. Still open there: the app, the widget, and

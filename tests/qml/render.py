@@ -98,6 +98,8 @@ STATUS = {
     "sensors": {"cpu_temp": 51, "gpu_temp": None, "fans": [{"name": "Fan 1", "rpm": 1900}, {"name": "Fan 2", "rpm": 2000}]},
     "battery": {"percent": 79, "state": "Not charging", "charger": True, "watts": 0, "health": 91},
 }
+STATUS["switches"].update(camera={"available": True, "on": True}, rtx_audio={"available": True, "on": False},
+                          keyboard_filter={"available": True, "on": True, "ms": 45}, lenovo_keys={"available": True, "on": True})
 BUSY = dict(STATUS, mode="custom", vantage=True, rtx="active", graphics={"available": True, "mode": "hybrid", "pending": "discrete"},
             sensors={"cpu_temp": 88, "gpu_temp": 74, "fans": [{"name": "Fan 1", "rpm": 7000}, {"name": "Fan 2", "rpm": 7100}]},
             switches=dict(STATUS["switches"], overdrive={"available": False, "on": None},

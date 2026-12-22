@@ -1,0 +1,75 @@
+#!/bin/bash
+# webcam: a software switch for the built-in camera.
+# Usage: webcam on | off | toggle | status | state
+# "off" works like unplugging the camera: the kernel de-authorizes its USB
+# device, so no app (browser, Zoom, Discord, OBS) can open it until "on".
+# Part of Laptop Control (Legion). "off" is remembered: a udev rule keeps the camera off after a reboot and
+# when the physical camera switch is flipped off and on again.
+set -u
+SYS=/sys/bus/usb/devices
+FLAG=/var/lib/webcam-switch/off   # exists = camera should be off (survives reboots)
+LIST=/run/webcam-off              # USB devices switched off since boot
+
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }; }
+
+cams() {   # USB devices with a video interface (class 0e) that are switched on
+    for d in "$SYS"/*; do
+        [ -f "$d/authorized" ] || continue
+        grep -qsx 0e "$d"/*:*/bInterfaceClass && basename "$d"
+    done
+}
+
+block() {   # de-authorize one USB device and remember it
+    [ -f "$SYS/$1/authorized" ] || return 0
+    echo 0 > "$SYS/$1/authorized"
+    grep -qsx "$1" "$LIST" || echo "$1" >> "$LIST"
+}
+
+off() {
+    need_root
+    mkdir -p "$(dirname "$FLAG")"
+    touch "$FLAG"
+    for c in $(cams); do block "$c"; done
+    if [ -s "$LIST" ]; then echo "Camera off"; else echo "Camera off (stays off when it's detected)"; fi
+}
+
+on() {
+    need_root
+    rm -f "$FLAG"
+    if [ -s "$LIST" ]; then
+        while read -r c; do
+            [ -f "$SYS/$c/authorized" ] && echo 1 > "$SYS/$c/authorized"
+        done < "$LIST"
+        rm -f "$LIST"
+    fi
+    sleep 0.5
+    if [ -n "$(cams)" ]; then echo "Camera on"; else echo "Camera on in software, but not detected (is the physical switch off?)"; fi
+}
+
+state() {   # one word for the widget: on, off or none
+    if [ -e "$FLAG" ]; then echo off
+    elif [ -n "$(cams)" ]; then echo on
+    else echo none; fi
+}
+
+status() {
+    case "$(state)" in
+        off) echo "Camera off (software switch, stays off after reboot)" ;;
+        on) echo "Camera on" ;;
+        none) echo "No camera detected (physical switch off?)" ;;
+    esac
+}
+
+case "${1:-status}" in
+    on) on ;;
+    off) off ;;
+    toggle) if [ -e "$FLAG" ]; then on; else off; fi ;;
+    status) status ;;
+    state) state ;;
+    udev-block)   # called by the udev rule with the camera interface's devpath
+        need_root
+        [ -e "$FLAG" ] || exit 0
+        dev=$(basename "$(dirname "/sys${2:?devpath}")")
+        block "$dev" ;;
+    *) echo "usage: webcam on|off|toggle|status|state" >&2; exit 1 ;;
+esac

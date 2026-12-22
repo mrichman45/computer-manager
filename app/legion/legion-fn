@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""legion-fn: makes the Legion Pro 7's Lenovo Fn keys do what they do on Windows, with
+Plasma's on-screen display (the same bubble as volume and brightness): the Linux counterpart
+of Lenovo's "Lenovo Hotkeys" app.
+
+  Fn+Q      power mode: the firmware switches it; this shows the new mode
+  Fn+R      switches the built-in screen between its highest and lowest refresh rate
+  Fn+Esc    Fn Lock: shows on or off
+  Fn+PrtSc  area screenshot (Spectacle), like the Snipping Tool
+  Fn+N      device information: model, machine type, serial number, BIOS
+  Fn+F4     mic mute: shows whether the microphone is now muted
+  Fn+F8     airplane mode: shows on or off
+  Fn+F10    touchpad: the firmware switches it and says "on" or "off"; KDE's own switch follows
+  Caps Lock / Num Lock: shows on or off (read from the keyboard's lights)
+
+Fn+Space, Fn+F9, Fn+F11 and Fn+F12 belong to keyfx (the keyboard-lighting service, 2026-12-07),
+so they're left alone here: one owner per key.
+
+Fn+R, Fn+Esc, Fn+PrtSc and Fn+N arrive on the "Legion WMI hotkeys" input device
+(scan codes 0x10, 0x02, 0x2d, 0x2a; tested 2026-12-22). A udev rule gives the logged-in
+user access to that device and to "Ideapad extra buttons" (Fn+F4 KEY_MICMUTE, Fn+F8 KEY_RFKILL,
+Fn+F10 KEY_TOUCHPAD_ON/_OFF); neither carries ordinary typing. Fn+Q sends no key: its mode change
+shows in platform_profile.
+Runs as the user (laptop-control-fn.service). Standard library only.
+"""
+import glob, json, os, select, shutil, struct, subprocess, sys, time
+
+SYS = os.environ.get("LEGION_FN_SYS", "/sys")
+PROFILE = f"{SYS}/firmware/acpi/platform_profile"
+FN_LOCK = f"{SYS}/bus/platform/devices/VPC2004:00/fn_lock"
+DMI = f"{SYS}/class/dmi/id"
+DEVICE_NAMES = ("Legion WMI hotkeys", "Ideapad extra buttons")
+LEDS = f"{SYS}/class/leds"
+RFKILL = f"{SYS}/class/rfkill"
+KEY_RFKILL, KEY_MICMUTE = 247, 248
+KEY_TOUCHPAD_TOGGLE, KEY_TOUCHPAD_ON, KEY_TOUCHPAD_OFF = 530, 531, 532
+KEYCODES = {KEY_MICMUTE: "micmute", KEY_RFKILL: "airplane", KEY_TOUCHPAD_TOGGLE: "touchpad",
+            KEY_TOUCHPAD_ON: "touchpad-on", KEY_TOUCHPAD_OFF: "touchpad-off"}
+EV_KEY, EV_MSC, MSC_SCAN = 1, 4, 4
+FMT = "llHHi"; SIZE = struct.calcsize(FMT)
+# Fn+Space (0x25) and Fn+F9 (0x01) arrive here too but belong to keyfx
+ACTIONS = {0x10: "refresh", 0x02: "fnlock", 0x2D: "snip", 0x2A: "info"}
+MODES = {"quiet": ("power-profile-power-saver-symbolic", "Quiet mode (blue)"),
+         "low-power": ("power-profile-power-saver-symbolic", "Quiet mode (blue)"),
+         "balanced": ("power-profile-balanced-symbolic", "Balanced mode (white)"),
+         "performance": ("power-profile-performance-symbolic", "Performance mode (red)"),
+         "custom": ("power-profile-performance-symbolic", "Custom mode (purple)"),
+         "balanced-performance": ("power-profile-performance-symbolic", "Custom mode (purple)")}
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def run(*cmd, timeout=10):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log("failed:", " ".join(cmd), e)
+        return None
+
+
+def osd(icon, text):
+    run("gdbus", "call", "--session", "--dest", "org.kde.plasmashell", "--object-path",
+        "/org/kde/osdService", "--method", "org.kde.osdService.showText", icon, text)
+
+
+def notify(title, body, icon="computer-laptop", ms=10000):
+    run("notify-send", "-a", "Legion", "-i", icon, "-t", str(ms), title, body)
+
+
+# ---------- the keys ----------
+
+def refresh_toggle():
+    """Like Windows: the built-in screen between its highest and lowest refresh rate."""
+    r = run("kscreen-doctor", "-j")
+    if not r or r.returncode != 0:
+        osd("video-display", "Refresh rate: can't read the screen"); return
+    try:
+        data = json.loads(r.stdout)
+    except ValueError:
+        osd("video-display", "Refresh rate: can't read the screen"); return
+    outs = [o for o in data.get("outputs", []) if o.get("enabled") and o.get("connected", True)]
+    out = next((o for o in outs if str(o.get("name", "")).startswith(("eDP", "LVDS", "DSI"))), None)
+    if not out:
+        osd("video-display", "Refresh rate: the built-in screen is off"); return
+    modes = out.get("modes", [])
+    cur = next((m for m in modes if str(m.get("id")) == str(out.get("currentModeId"))), None)
+    if not cur:
+        osd("video-display", "Refresh rate: can't read the screen"); return
+    size = cur.get("size", {})
+    same = [m for m in modes if m.get("size", {}) == size]
+    hi = max(same, key=lambda m: m.get("refreshRate", 0))
+    lo = min(same, key=lambda m: m.get("refreshRate", 0))
+    want = lo if cur.get("refreshRate", 0) > lo.get("refreshRate", 0) + 1 else hi
+    if want is cur or str(want.get("id")) == str(cur.get("id")):
+        osd("video-display", f"Refresh rate: {round(cur.get('refreshRate', 0))} Hz (the only rate)"); return
+    r = run("kscreen-doctor", f"output.{out['name']}.mode.{want['id']}")
+    hz = round(want.get("refreshRate", 0))
+    if r and r.returncode == 0:
+        osd("video-display", f"Refresh rate: {hz} Hz")
+    else:
+        osd("video-display", f"Refresh rate: couldn't switch to {hz} Hz")
+
+
+def fn_lock():
+    time.sleep(0.2)                        # let the firmware switch first
+    v = read(FN_LOCK)
+    if v in ("0", "1"):
+        osd("input-keyboard", "Fn Lock on" if v == "1" else "Fn Lock off")
+    else:
+        osd("input-keyboard", "Fn Lock switched")
+
+
+def snip():
+    if shutil.which("spectacle"):
+        subprocess.Popen(["spectacle", "--region"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    else:
+        osd("spectacle", "Screenshot: Spectacle isn't installed")
+
+
+def device_info():
+    """Like Windows' Fn+N panel."""
+    model = read(f"{DMI}/product_version") or "Legion"
+    mtm = read(f"{DMI}/product_name")
+    bios = read(f"{DMI}/bios_version")
+    serial = read(f"{DMI}/product_serial")          # root-only on most systems
+    if not serial:
+        r = run("hostnamectl", "--json=short", timeout=5)
+        try:
+            serial = json.loads(r.stdout).get("HardwareSerial") or "" if r and r.returncode == 0 else ""
+        except ValueError:
+            serial = ""
+    lines = [f"Model: {model}"]
+    if mtm: lines.append(f"Machine type: {mtm}")
+    lines.append(f"Serial number: {serial or 'not readable (sudo cat /sys/class/dmi/id/product_serial)'}")
+    if bios: lines.append(f"BIOS: {bios}")
+    notify("Device information", "\n".join(lines), "computer-laptop", 15000)
+
+
+def mic_mute():
+    """Plasma mutes the microphone itself; this shows the result, like Lenovo Hotkeys."""
+    time.sleep(0.3)
+    r = run("pactl", "get-source-mute", "@DEFAULT_SOURCE@", timeout=5)
+    out = r.stdout.lower() if r and r.returncode == 0 else ""
+    if "yes" in out:
+        osd("microphone-sensitivity-muted-symbolic", "Microphone muted")
+    elif "no" in out:
+        osd("audio-input-microphone-symbolic", "Microphone on")
+    else:
+        osd("audio-input-microphone-symbolic", "Microphone mute switched")
+
+
+def airplane():
+    """The kernel and Plasma switch the radios; this shows the result."""
+    time.sleep(0.6)
+    softs = [read(f"{d}/soft") for d in glob.glob(f"{RFKILL}/rfkill*")]
+    softs = [v for v in softs if v in ("0", "1")]
+    if not softs:
+        osd("network-wireless", "Airplane mode switched"); return
+    if all(v == "1" for v in softs):
+        osd("network-flightmode-on", "Airplane mode on")
+    else:
+        osd("network-flightmode-off", "Airplane mode off")
+
+
+def kwin_touchpads():
+    """The KWin input devices that are touchpads, as D-Bus object paths."""
+    r = run("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path",
+            "/org/kde/KWin/InputDevice", "--method", "org.freedesktop.DBus.Properties.Get",
+            "org.kde.KWin.InputDeviceManager", "devicesSysNames", timeout=5)
+    if not r or r.returncode != 0:
+        return []
+    names = [n for n in r.stdout.replace("<", " ").replace(">", " ").replace("[", " ").replace("]", " ")
+             .replace("(", " ").replace(")", " ").replace(",", " ").replace("'", " ").split() if n.startswith("event")]
+    pads = []
+    for n in names:
+        path = f"/org/kde/KWin/InputDevice/{n}"
+        t = run("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", path, "--method",
+                "org.freedesktop.DBus.Properties.Get", "org.kde.KWin.InputDevice", "touchpad", timeout=5)
+        if t and t.returncode == 0 and "true" in t.stdout:
+            pads.append(path)
+    return pads
+
+
+def touchpad_enabled(path):
+    r = run("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", path, "--method",
+            "org.freedesktop.DBus.Properties.Get", "org.kde.KWin.InputDevice", "enabled", timeout=5)
+    return None if not r or r.returncode != 0 else ("true" in r.stdout)
+
+
+def touchpad(want=None):
+    """Fn+F10 flips a switch in the firmware (2026-12-22: /sys/kernel/debug/ideapad/status went from
+    on to off), and the driver then sends ON or OFF to match it. So KDE's own switch is set to the
+    same, never toggled: when each was toggled by itself, KDE could say "on" while the firmware
+    let no touches through. want=None is for a plain toggle key."""
+    pads = kwin_touchpads()
+    if not pads:
+        osd("input-touchpad", "Touchpad: not found"); return
+    if want is None:
+        want = touchpad_enabled(pads[0]) is False
+    for path in pads:
+        run("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", path, "--method",
+            "org.freedesktop.DBus.Properties.Set", "org.kde.KWin.InputDevice", "enabled", f"<{str(want).lower()}>", timeout=5)
+    osd("input-touchpad-on" if want else "input-touchpad-off", "Touchpad on" if want else "Touchpad off")
+
+
+def led_state(kind):
+    """Caps Lock / Num Lock from the keyboard's lights: True, False or None (no such light)."""
+    vals = [read(f"{d}/brightness") for d in glob.glob(f"{LEDS}/input*::{kind}")]
+    vals = [v for v in vals if v.isdigit()]
+    return None if not vals else any(int(v) > 0 for v in vals)
+
+
+HANDLERS = {"micmute": mic_mute, "airplane": airplane, "touchpad": touchpad,
+            "touchpad-on": lambda: touchpad(True), "touchpad-off": lambda: touchpad(False), "refresh": refresh_toggle, "fnlock": fn_lock, "snip": snip, "info": device_info}
+
+
+# ---------- the input devices, the power mode and the lock lights ----------
+
+def find_devices():
+    """{device name: /dev/input/eventN} for the Lenovo key devices that exist."""
+    found = {}
+    for d in sorted(glob.glob(f"{SYS}/class/input/event*")):
+        name = read(f"{d}/device/name")
+        if name in DEVICE_NAMES and name not in found:
+            found[name] = f"/dev/input/{os.path.basename(d)}"
+    override = os.environ.get("LEGION_FN_DEVS")      # tests: "name=path;name=path"
+    if override:
+        found = dict(x.split("=", 1) for x in override.split(";") if "=" in x)
+    return found
+
+
+def main():
+    last_mode = read(PROFILE)
+    locks = {k: led_state(k) for k in ("capslock", "numlock")}
+    fds, scans, warned, next_look = {}, {}, set(), 0.0
+    log("legion-fn started; power mode:", last_mode or "?")
+    while True:
+        if time.time() >= next_look:                    # (re)open devices that aren't open yet
+            for name, path in find_devices().items():
+                if name in fds.values():
+                    continue
+                try:
+                    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                    fds[fd] = name; warned.discard(name); log("listening on", path, f"({name})")
+                except OSError as e:
+                    if name not in warned:
+                        log(f"can't open {path} for {name} ({e}); is the udev rule installed and were you logged in again?")
+                        warned.add(name)
+            next_look = time.time() + 5
+        ready = select.select(list(fds), [], [], 0.4)[0] if fds else (time.sleep(0.4) or [])
+
+        mode = read(PROFILE)                            # Fn+Q: the power mode changed
+        if mode and mode != last_mode:
+            last_mode = mode
+            icon, text = MODES.get(mode, ("speedometer", f"Power mode: {mode}"))
+            osd(icon, text)
+        for kind, label, icon in (("capslock", "Caps Lock", "input-caps-on"), ("numlock", "Num Lock", "input-num-on")):
+            st = led_state(kind)
+            if st is not None and locks[kind] is not None and st != locks[kind]:
+                osd(icon, f"{label} {'on' if st else 'off'}")
+            locks[kind] = st
+
+        for fd in ready:
+            name = fds[fd]
+            try:
+                data = os.read(fd, SIZE * 64)
+            except OSError:
+                data = b""
+            if not data:                                # device went away (e.g. driver reload)
+                os.close(fd); del fds[fd]; continue
+            for i in range(0, len(data) - SIZE + 1, SIZE):
+                _, _, typ, code, val = struct.unpack(FMT, data[i:i + SIZE])
+                if typ == EV_MSC and code == MSC_SCAN:
+                    scans[fd] = val & 0xFFFF
+                    continue
+                if typ != EV_KEY or val != 1:
+                    continue
+                if name == "Legion WMI hotkeys":
+                    action = ACTIONS.get(scans.pop(fd, None))
+                else:
+                    action = KEYCODES.get(code)
+                if not action:
+                    continue
+                log("key:", action)
+                try:
+                    HANDLERS[action]()
+                except Exception as e:                  # never let one key stop the service
+                    log("error in", action, e)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

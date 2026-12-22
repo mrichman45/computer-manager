@@ -334,6 +334,21 @@ Kirigami.ApplicationWindow {
                         }
                     }
 
+                    Section { text: "Camera and sound"; visible: root.sw("camera").available || root.sw("rtx_audio").available }
+                    SwitchRow {
+                        key: "camera"
+                        visible: info.available
+                        name: "Camera"
+                        about: info.on ? "Apps can use the camera, unless the switch on the laptop's side is off."
+                                       : "Off, as if it were unplugged. It stays off after a restart."
+                    }
+                    SwitchRow {
+                        key: "rtx_audio"
+                        visible: info.available
+                        name: "RTX HDMI audio"
+                        about: "Sound through a monitor or TV on the HDMI port. While it's on, the RTX stays awake and uses more battery."
+                    }
+
                     Section { text: "Keyboard and touchpad"; visible: root.shown("fn_lock") || root.shown("win_lock") || root.shown("touchpad") }
                     SwitchRow {
                         key: "fn_lock"
@@ -349,6 +364,39 @@ Kirigami.ApplicationWindow {
                         key: "touchpad"
                         name: "Touchpad"
                         about: "Same as Fn+F10, which also brings it back."
+                    }
+                    SwitchRow {
+                        key: "lenovo_keys"
+                        visible: info.available
+                        name: "Lenovo keys"
+                        about: "Fn+R changes the refresh rate, Fn+N shows the laptop's details, and the Fn keys get pop-ups as on Windows."
+                    }
+                    SwitchRow {
+                        key: "keyboard_filter"
+                        visible: info.available
+                        name: "Keyboard filter"
+                        about: "Stops worn keys on connected keyboards from typing a letter twice. The laptop's own keyboard isn't filtered."
+                    }
+                    Row_ {
+                        visible: root.sw("keyboard_filter").available && root.sw("keyboard_filter").on === true
+                        name: "Filter time"
+                        about: "A key that comes back faster than this counts as a bounce. Raise it if letters still double."
+                        QQC2.SpinBox {
+                            id: filterMs
+                            objectName: "filterMs"
+                            from: 20; to: 100; stepSize: 5
+                            enabled: root.busy === ""
+                            value: root.sw("keyboard_filter").ms || 45
+                            textFromValue: function (v) { return v + " ms" }
+                            valueFromText: function (t) { return parseInt(t) || 45 }
+                            Accessible.name: "Filter time"
+                            onValueModified: filterLater.restart()
+                            Timer { id: filterLater; interval: 800; onTriggered: root.change("filter_ms", "filter-ms " + filterMs.value) }
+                            Connections {
+                                target: root
+                                function onTickChanged() { if (!filterLater.running) filterMs.value = root.sw("keyboard_filter").ms || 45 }
+                            }
+                        }
                     }
 
                     QQC2.Label {

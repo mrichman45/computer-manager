@@ -1,0 +1,16 @@
+# Laptop Control, on a Legion only (other laptops skip all of this)
+ACTION=="remove", GOTO="laptop_control_end"
+ATTR{[dmi/id]product_version}!="*Legion*", GOTO="laptop_control_end"
+
+# Lenovo keys (legion-fn): the logged-in user may read these two devices. "Legion WMI hotkeys" is Fn+R, Fn+Esc,
+# Fn+PrtSc, Fn+N; "Ideapad extra buttons" is Fn+F4, Fn+F8, Fn+F10. Neither carries ordinary typing.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Legion WMI hotkeys", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Ideapad extra buttons", TAG+="uaccess"
+
+# Camera switched off: block it again as soon as it appears (at boot, or after the switch on the side)
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="0e", TEST=="/var/lib/webcam-switch/off", RUN+="/usr/lib/laptop-control/legion/webcam udev-block %p"
+
+# RTX HDMI audio switched off: take it away at boot, so the RTX can power down
+ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:01:00.1", ATTR{vendor}=="0x10de", TEST=="/var/lib/laptop-control/rtx-audio-managed", TEST!="/etc/rtx-hdmi-audio", ATTR{remove}="1"
+
+LABEL="laptop_control_end"

@@ -9,7 +9,14 @@ post_install() {
 post_upgrade() {
   systemctl daemon-reload 2>/dev/null || true
   systemctl try-restart laptop-control.service 2>/dev/null || true
+  systemctl try-restart laptop-control-debounce.service 2>/dev/null || true
+  if [ -e /usr/local/bin/legion-fn ] || [ -e /etc/systemd/system/key-debounce.service ] || [ -e /usr/local/bin/webcam ]; then
+    if grep -qi legion /sys/class/dmi/id/product_version 2>/dev/null; then
+      echo ">> Move the camera switch, keyboard filter and Lenovo keys into Laptop Control:  laptopctl transfer"
+    fi
+  fi
 }
 pre_remove() {
+  systemctl disable --now laptop-control-debounce.service 2>/dev/null || true
   systemctl disable --now laptop-control.service 2>/dev/null || true
 }

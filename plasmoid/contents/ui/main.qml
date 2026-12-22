@@ -151,6 +151,19 @@ PlasmoidItem {
             visible: root.running && root.st.switches.fan_full.on === true
             text: "Fans are set to full speed"
         }
+        PlasmaComponents.Button {
+            readonly property var cam: root.running && root.st.switches.camera ? root.st.switches.camera : ({ available: false })
+            visible: cam.available
+            enabled: !root.busy
+            Layout.fillWidth: true
+            icon.name: cam.on ? "camera-on" : "camera-off"
+            text: cam.on ? "Camera is on. Turn it off" : "Camera is off. Turn it on"
+            onClicked: {
+                root.busy = true
+                root.error = ""
+                exec.run("laptopctl set camera " + (cam.on ? "off" : "on") + " --json")
+            }
+        }
         PlasmaComponents.Label {
             visible: root.error !== ""
             Layout.fillWidth: true; wrapMode: Text.Wrap

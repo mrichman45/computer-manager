@@ -3,10 +3,11 @@
 (group wheel). It does nothing between questions, except hold the fans at full speed while that's switched on.
 
   {"cmd": "status"}                                 -> the whole status
-  {"cmd": "set", "key": "charge_limit", "value": true} -> {"ok": true} or {"ok": false, "error": "..."}"""
+  {"cmd": "set", "key": "charge_limit", "value": true} -> {"ok": true} or {"ok": false, "error": "..."}
+  {"cmd": "transfer"}                               -> Legion: take over the pieces Checkup installed"""
 import grp, json, os, select, signal, socket, sys, time
 sys.path.insert(0, os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control"))
-from hw import Laptop, Refused, SWITCHES, wr
+from hw import Laptop, LEGION_KEYS, Refused, SWITCHES, wr
 
 RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
 SOCK = f"{RUN}/sock"
@@ -166,6 +167,7 @@ class Service:
                 "driver": {"legion": bool(self.hw.legion()), "ideapad": bool(self.hw.ideapad())},
                 "mode": self.hw.mode(), "modes": self.hw.modes(),
                 "switches": {**{k: self.hw.switch(k) for k in SWITCHES}, "power_limits": self.hw.limits(),
+                             **{k: self.hw.extra(k) for k in LEGION_KEYS},
                              "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
                 "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
                 "vantage": os.path.exists(VANTAGE)}
@@ -177,10 +179,14 @@ class Service:
             self.hw.set_mode(value)
         elif key == "graphics":
             self.set_graphics(value)
+        elif key == "filter_ms":
+            self.hw.set_filter_ms(value)
         elif not isinstance(value, bool):
             raise Refused("the value has to be on or off")
         elif key == "fan_full":
             self.fans_on() if value else self.fans_off()
+        elif key in LEGION_KEYS:
+            self.hw.set_extra(key, value)
         elif key == "power_limits":
             self.hw.set_limits(value)
             self.limits_chosen()
@@ -197,6 +203,10 @@ class Service:
                 return self.status()
             if q["cmd"] == "set":
                 self.set(str(q["key"]), q["value"])
+                return {"ok": True}
+            if q["cmd"] == "transfer":
+                self.hw.job("transfer")
+                self.hw.allow_serial()
                 return {"ok": True}
             return {"ok": False, "error": "unknown command"}
         except Refused as e:
@@ -248,6 +258,10 @@ class Service:
         self.graphics()                              # note this boot's graphics mode
         log("Laptop Control", self.version, "ready; Legion driver:", self.hw.legion() or "not loaded")
         self.limits_first_time()
+        try:
+            self.hw.allow_serial()
+        except OSError as e:
+            log("Fn+N can't show the serial number:", e)
         next_hold = 0
         while not self.stop:
             ready = select.select([srv, wake_r], [], [], HOLD_CHECK if self.hold else None)[0]

@@ -33,6 +33,20 @@ then gets Balanced's limits until the next restart. The app shows the limit in u
 
 Called Legion Control before 0.2.0.
 
+## Legion extras
+
+These came from the Legion guide in stability-tester and only work on a Legion; other laptops never show or run them.
+
+| Setting | What runs |
+|---|---|
+| Camera | `legion/webcam` blocks the camera's USB device; a udev rule keeps it off after a restart |
+| RTX HDMI audio | `legion/rtx-hdmi-audio`; `legion-system`'s automatic switching still works alongside it |
+| Keyboard filter | `laptop-control-debounce.service` (root, no network); options in `/var/lib/laptop-control/debounce.json` |
+| Lenovo keys | `laptop-control-fn.service` in your own session |
+
+`laptopctl transfer` takes over from the copies Checkup installed. It keeps their settings and puts a backup of the old
+files in `/var/lib/laptop-control/`. The old Webcam Switch widget goes; the camera is in the app and the panel widget.
+
 ## Install
 
 ```
