@@ -1,4 +1,4 @@
-"""Load the Legion Control app and widget offscreen with stub org.kde modules and a fake service status, visit every
+"""Load the Laptop Control app and widget offscreen with stub org.kde modules and a fake service status, visit every
 page, and fail on any QML warning. Screenshots go to tests/qml/shots/. Needs PySide6 (not on the target machine:
 this is a development check). Run: python3 tests/qml/render.py"""
 import json, os, sys
@@ -88,7 +88,7 @@ for t in ("Label", "Button", "ToolButton", "ProgressBar", "ItemDelegate"):
     qmlRegisterType(QUrl.fromLocalFile(os.path.join(STUBS, "pc_" + t + ".qml")), "org.kde.plasma.components", 3, 0, t)
 
 STATUS = {
-    "service": "running", "version": "0.1.0", "vantage": False,
+    "service": "running", "version": "0.2.0", "vantage": False,
     "laptop": {"name": "Legion Pro 7 16IRX8H", "type": "82WQ", "bios": "KWCN54WW", "legion": True},
     "driver": {"legion": True, "ideapad": True}, "mode": "balanced", "modes": ["quiet", "balanced", "performance", "custom"],
     "switches": dict({k: {"available": True, "on": k in ("charge_limit", "overdrive", "touchpad")} for k in (
@@ -106,7 +106,7 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            driver={"legion": False, "ideapad": True}, modes=["quiet", "balanced", "performance"],
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
-DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now legion-control.service"}
+DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now laptop-control.service"}
 
 
 class Harness(QObject):
@@ -118,11 +118,11 @@ class Harness(QObject):
         self.commands.append(cmd)
     @Slot(str, result=str)
     def answer(self, cmd):
-        if cmd == "legionctl status --json":
+        if cmd == "laptopctl status --json":
             return json.dumps(self.status)
         if cmd.startswith("cat "):
             return "balanced\n"
-        if cmd == "legionctl set overdrive off --json":
+        if cmd == "laptopctl set overdrive off --json":
             return json.dumps({"ok": False, "error": "the laptop accepted the request but didn't change"})
         return json.dumps({"ok": True})
 
@@ -167,7 +167,7 @@ def run(path, status, pages, prefix):
         n = len(h.commands)
         QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, middle)
         settle(500)
-        if "legionctl set overdrive off --json" not in h.commands[n:]:
+        if "laptopctl set overdrive off --json" not in h.commands[n:]:
             warnings.append("clicking the switch sent " + str(h.commands[n:]))
         if not toggle.property("checked") or "didn't change" not in root.property("error"):
             warnings.append("a refused change isn't shown")
@@ -186,7 +186,7 @@ if __name__ == "__main__":
     for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"),
                                (widget, STATUS, "widget"), (widget, BUSY, "widget-busy"), (widget, DOWN, "widget-down")):
         w, h = run(path, status, [""], name)
-        changed = [c for c in h.commands if c.startswith("legionctl") and "status" not in c]
+        changed = [c for c in h.commands if c.startswith("laptopctl") and "status" not in c]
         print(f"{name}: {len(w)} warnings, changes sent without a click: {changed}")
         for x in w: print("  ", x)
         failed |= bool(w) or bool(changed)

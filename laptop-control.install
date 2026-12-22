@@ -1,0 +1,15 @@
+post_install() {
+  echo ">> Turn the service on:  sudo systemctl enable --now laptop-control.service"
+  echo ">> Settings: open Laptop Control from the app menu"
+  echo ">> Panel icon: right-click the panel > Add Widgets > Laptop Control"
+  if [ -e /usr/lib/vantage/daemon/vantaged.py ]; then
+    echo ">> Remove the old Lenovo Vantage and its GPU patch:  sudo laptopctl remove-vantage"
+  fi
+}
+post_upgrade() {
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl try-restart laptop-control.service 2>/dev/null || true
+}
+pre_remove() {
+  systemctl disable --now laptop-control.service 2>/dev/null || true
+}

@@ -4,11 +4,11 @@ import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as P5Support
 
-// Legion Control: the settings app. It only runs `legionctl`. It asks for the status every 2 s while its window is
+// Laptop Control: the settings app. It only runs `laptopctl`. It asks for the status every 2 s while its window is
 // showing, and not at all while it's minimised or closed.
 Kirigami.ApplicationWindow {
     id: root
-    title: "Legion Control"
+    title: "Laptop Control"
     width: Kirigami.Units.gridUnit * 38
     height: Kirigami.Units.gridUnit * 44
     minimumWidth: Kirigami.Units.gridUnit * 26
@@ -38,10 +38,10 @@ Kirigami.ApplicationWindow {
     function change(what, args) {
         busy = what
         error = ""
-        exec.run("legionctl " + args + " --json")
+        exec.run("laptopctl " + args + " --json")
     }
     function refresh() { exec.run(statusCmd) }
-    readonly property string statusCmd: "legionctl status --json"
+    readonly property string statusCmd: "laptopctl status --json"
 
     P5Support.DataSource {
         id: exec
@@ -52,12 +52,12 @@ Kirigami.ApplicationWindow {
             var r = null
             try { r = JSON.parse(data["stdout"]) } catch (e) { }
             if (source === root.statusCmd) {
-                root.st = r || { service: "not running", error: "legionctl didn't answer" }
+                root.st = r || { service: "not running", error: "laptopctl didn't answer" }
                 root.tick++
                 return
             }
             root.busy = ""
-            if (!r || !r.ok) root.error = "Not changed: " + (r && r.error ? r.error : "legionctl didn't answer")
+            if (!r || !r.ok) root.error = "Not changed: " + (r && r.error ? r.error : "laptopctl didn't answer")
             root.refresh()
         }
         function run(cmd) { connectSource(cmd) }
@@ -147,7 +147,7 @@ Kirigami.ApplicationWindow {
     }
 
     pageStack.initialPage: Kirigami.Page {
-        title: "Legion Control"
+        title: "Laptop Control"
         padding: 0
         QQC2.ScrollView {
             id: scroll
@@ -164,7 +164,7 @@ Kirigami.ApplicationWindow {
                     Layout.fillWidth: true
                     visible: !root.running && root.st.service !== "starting"
                     type: Kirigami.MessageType.Error
-                    text: "Can't reach the Legion Control service: " + (root.st.error || "")
+                    text: "Can't reach the Laptop Control service: " + (root.st.error || "")
                 }
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
@@ -176,7 +176,7 @@ Kirigami.ApplicationWindow {
                     Layout.fillWidth: true
                     visible: root.running && root.st.vantage === true
                     type: Kirigami.MessageType.Warning
-                    text: "The old Lenovo Vantage is still installed. In a terminal: sudo legionctl remove-vantage"
+                    text: "The old Lenovo Vantage is still installed. In a terminal: sudo laptopctl remove-vantage"
                 }
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
@@ -335,7 +335,7 @@ Kirigami.ApplicationWindow {
                         opacity: 0.6
                         text: root.running ? root.st.laptop.name + " · " + root.st.laptop.type + " · BIOS " + root.st.laptop.bios
                               + (root.battery.health ? " · battery health " + root.battery.health + "%" : "")
-                              + " · Legion Control " + root.st.version : ""
+                              + " · Laptop Control " + root.st.version : ""
                     }
                 }
                 Item { Layout.preferredHeight: Kirigami.Units.largeSpacing }

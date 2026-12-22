@@ -2,13 +2,13 @@
     "KPackageStructure": "Plasma/Applet",
     "X-Plasma-API-Minimum-Version": "6.0",
     "KPlugin": {
-        "Id": "org.legioncontrol.widget",
-        "Name": "Legion Control",
-        "Description": "The Legion's power mode, temperatures and fans; opens the Legion Control app",
+        "Id": "org.laptopcontrol.widget",
+        "Name": "Laptop Control",
+        "Description": "The laptop's power mode, temperatures and fans; opens the Laptop Control app",
         "Icon": "computer-laptop",
         "Category": "System Information",
         "Version": "1.0",
         "License": "GPL-3.0-or-later",
-        "Authors": [ { "Name": "Legion Control" } ]
+        "Authors": [ { "Name": "Laptop Control" } ]
     }
 }

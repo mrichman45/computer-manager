@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""legionctld: Legion Control's root service. Answers one JSON line per connection on /run/legion-control/sock
+"""laptopctld: Laptop Control's root service. Answers one JSON line per connection on /run/laptop-control/sock
 (group wheel). It does nothing between questions, except hold the fans at full speed while that's switched on.
 
   {"cmd": "status"}                                 -> the whole status
   {"cmd": "set", "key": "charge_limit", "value": true} -> {"ok": true} or {"ok": false, "error": "..."}"""
 import grp, json, os, select, signal, socket, sys, time
-sys.path.insert(0, os.environ.get("LEGION_CONTROL_LIB", "/usr/lib/legion-control"))
+sys.path.insert(0, os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control"))
 from hw import Laptop, Refused, SWITCHES, wr
 
-RUN = os.environ.get("LEGION_CONTROL_RUN", "/run/legion-control")
+RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
 SOCK = f"{RUN}/sock"
 HOLD = f"{RUN}/fan-full"          # exists while full speed is on; legion-system leaves the fans alone meanwhile
 GRAPHICS = f"{RUN}/graphics"      # what this boot started with, and what was asked for since (/run is empty at boot)
-VERSION_FILE = os.environ.get("LEGION_CONTROL_LIB", "/usr/lib/legion-control") + "/VERSION"
+VERSION_FILE = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/VERSION"
 HOLD_CHECK = 2                    # seconds
 VANTAGE = "/usr/lib/vantage/daemon/vantaged.py"
 
@@ -224,7 +224,7 @@ class Service:
         signal.signal(signal.SIGTERM, quit_)
         signal.signal(signal.SIGINT, quit_)
         self.graphics()                              # note this boot's graphics mode
-        log("Legion Control", self.version, "ready; Legion driver:", self.hw.legion() or "not loaded")
+        log("Laptop Control", self.version, "ready; Legion driver:", self.hw.legion() or "not loaded")
         next_hold = 0
         while not self.stop:
             ready = select.select([srv, wake_r], [], [], HOLD_CHECK if self.hold else None)[0]

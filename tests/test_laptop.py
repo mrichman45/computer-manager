@@ -1,12 +1,12 @@
-"""Legion Control against a simulated laptop: a sysfs folder whose driver files behave like the 16IRX8H's (BIOS
+"""Laptop Control against a simulated laptop: a sysfs folder whose driver files behave like the 16IRX8H's (BIOS
 KWCN): full-speed fans refused outside Custom mode. The service runs for real, over its socket. No root, no laptop."""
 import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, sys, tempfile, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(os.path.dirname(HERE), "app")
 TMP = tempfile.mkdtemp(prefix="legion-test-")
-os.environ.update(LEGION_CONTROL_SYS=f"{TMP}/sys", LEGION_CONTROL_RUN=f"{TMP}/run", LEGION_CONTROL_LIB=APP,
-                  LEGION_CONTROL_ROOT=f"{TMP}/root")
+os.environ.update(LAPTOP_CONTROL_SYS=f"{TMP}/sys", LAPTOP_CONTROL_RUN=f"{TMP}/run", LAPTOP_CONTROL_LIB=APP,
+                  LAPTOP_CONTROL_ROOT=f"{TMP}/root")
 sys.path.insert(0, APP)
 sys.dont_write_bytecode = True
 import hw
@@ -19,7 +19,7 @@ def script(name):
     return mod
 
 
-daemon, cli = script("legionctld"), script("legionctl")
+daemon, cli = script("laptopctld"), script("laptopctl")
 SYS = f"{TMP}/sys"
 LEGION, IDEAPAD = f"{SYS}/bus/platform/devices/PNP0C09:00", f"{SYS}/bus/platform/devices/VPC2004:00"
 GPU = f"{SYS}/bus/pci/devices/0000:01:00.0"
@@ -243,7 +243,7 @@ class Rtx(Base):
         self.assertEqual(len([p for p in self.reads if p.endswith("/gsync")]), 1)
 
     def test_no_nvidia_tools_in_the_code(self):
-        for f in ("legionctld", "legionctl", "hw.py"):
+        for f in ("laptopctld", "laptopctl", "hw.py"):
             with open(os.path.join(APP, f)) as fh:
                 self.assertNotIn("nvidia-smi", fh.read())
 

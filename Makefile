@@ -1,25 +1,25 @@
-# Legion Control: make install [PREFIX=/usr] [DESTDIR=...]
+# Laptop Control: make install [PREFIX=/usr] [DESTDIR=...]
 PREFIX ?= /usr
 DESTDIR ?=
 VERSION ?= $(shell sed -n 's/^pkgver=//p' PKGBUILD)
-LIB = $(DESTDIR)$(PREFIX)/lib/legion-control
+LIB = $(DESTDIR)$(PREFIX)/lib/laptop-control
 SHARE = $(DESTDIR)$(PREFIX)/share
-WIDGET = $(SHARE)/plasma/plasmoids/org.legioncontrol.widget
+WIDGET = $(SHARE)/plasma/plasmoids/org.laptopcontrol.widget
 
 install:
-	install -Dm755 app/legionctld $(LIB)/legionctld
+	install -Dm755 app/laptopctld $(LIB)/laptopctld
 	install -Dm644 app/hw.py $(LIB)/hw.py
 	printf '%s\n' '$(VERSION)' > VERSION.tmp
 	install -Dm644 VERSION.tmp $(LIB)/VERSION
 	rm -f VERSION.tmp
-	install -Dm755 app/legionctl $(DESTDIR)$(PREFIX)/bin/legionctl
-	install -Dm755 app/legion-control $(DESTDIR)$(PREFIX)/bin/legion-control
-	install -Dm644 app/qml/Main.qml $(SHARE)/legion-control/app/Main.qml
-	install -Dm644 data/legion-control.service $(DESTDIR)$(PREFIX)/lib/systemd/system/legion-control.service
-	install -Dm644 data/legion-control.desktop $(SHARE)/applications/legion-control.desktop
+	install -Dm755 app/laptopctl $(DESTDIR)$(PREFIX)/bin/laptopctl
+	install -Dm755 app/laptop-control $(DESTDIR)$(PREFIX)/bin/laptop-control
+	install -Dm644 app/qml/Main.qml $(SHARE)/laptop-control/app/Main.qml
+	install -Dm644 data/laptop-control.service $(DESTDIR)$(PREFIX)/lib/systemd/system/laptop-control.service
+	install -Dm644 data/laptop-control.desktop $(SHARE)/applications/laptop-control.desktop
 	install -Dm644 plasmoid/metadata.json $(WIDGET)/metadata.json
 	install -Dm644 plasmoid/contents/ui/main.qml $(WIDGET)/contents/ui/main.qml
-	install -Dm644 LICENSE $(SHARE)/licenses/legion-control/LICENSE
+	install -Dm644 LICENSE $(SHARE)/licenses/laptop-control/LICENSE
 
 test:
 	python3 -m unittest discover -s tests -v

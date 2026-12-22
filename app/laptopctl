@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""legionctl: command line for Legion Control.
+"""laptopctl: command line for Laptop Control.
 
-  legionctl status [--json]
-  legionctl mode quiet|balanced|performance|custom      like Fn+Q
-  legionctl set SWITCH on|off
+  laptopctl status [--json]
+  laptopctl mode quiet|balanced|performance|custom      like Fn+Q
+  laptopctl set SWITCH on|off
         fan_full       fans at full speed
         charge_limit   stop charging early
         rapid_charge   rapid charging
@@ -12,19 +12,19 @@
         win_lock       Windows key lock (on = the key does nothing)
         touchpad       touchpad
         usb_charging   charge devices over USB while the laptop is off
-  legionctl graphics hybrid|discrete                    after the next restart
-  legionctl check                                       prove that reading never wakes the RTX, value by value
-  sudo legionctl remove-vantage [--dry-run]             remove the hand-installed Lenovo Vantage (keeps a backup)
-  legionctl version
+  laptopctl graphics hybrid|discrete                    after the next restart
+  laptopctl check                                       prove that reading never wakes the RTX, value by value
+  sudo laptopctl remove-vantage [--dry-run]             remove the hand-installed Lenovo Vantage (keeps a backup)
+  laptopctl version
 """
 import json, os, socket, subprocess, sys, tarfile, time
-LIB = os.environ.get("LEGION_CONTROL_LIB", "/usr/lib/legion-control")
+LIB = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control")
 sys.path.insert(0, LIB)
 sys.dont_write_bytecode = True      # run with sudo it would leave files pacman does not know about
 
-SOCK = os.environ.get("LEGION_CONTROL_RUN", "/run/legion-control") + "/sock"
-ROOT = os.environ.get("LEGION_CONTROL_ROOT", "")            # tests
-BACKUP = "/var/lib/legion-control/vantage-backup.tar.gz"
+SOCK = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control") + "/sock"
+ROOT = os.environ.get("LAPTOP_CONTROL_ROOT", "")            # tests
+BACKUP = "/var/lib/laptop-control/vantage-backup.tar.gz"
 NAMES = {"fan_full": "Fans at full speed", "charge_limit": "Charge limit", "rapid_charge": "Rapid charging",
          "overdrive": "Display overdrive", "fn_lock": "Fn lock", "win_lock": "Windows key lock",
          "touchpad": "Touchpad", "usb_charging": "USB charging when off"}
@@ -57,7 +57,7 @@ def ask(q):
         return {"service": "no access", "ok": False, "error": "your user isn't in the wheel group"}
     except (OSError, ValueError):
         return {"service": "not running", "ok": False,
-                "error": "the service isn't running: sudo systemctl enable --now legion-control.service"}
+                "error": "the service isn't running: sudo systemctl enable --now laptop-control.service"}
 
 
 def gdbus(*args):
@@ -98,7 +98,7 @@ def change(key, value, as_json):
 
 def show(st):
     if st.get("service") != "running":
-        print("Legion Control:", st.get("error") or st.get("service"))
+        print("Laptop Control:", st.get("error") or st.get("service"))
         return 1
     s, b, sw = st["sensors"], st["battery"], st["switches"]
     print(f"{st['laptop']['name']} ({st['laptop']['type']}, BIOS {st['laptop']['bios']})")
@@ -107,21 +107,25 @@ def show(st):
     print(f"{'Power mode':<24}{st['mode'] or '?'}")
     for k, name in NAMES.items():
         v = sw[k]
+        if not v["available"] and not st["laptop"]["legion"]:
+            continue                                # a Legion lists what its driver is missing; others what they have
         print(f"{name:<24}" + ("not offered by the driver" if not v["available"] else
                                "?" + (f" ({v['error']})" if v.get("error") else "") if v["on"] is None else
                                "on" if v["on"] else "off"))
     g = st["graphics"]
-    print(f"{'Graphics mode':<24}" + ("not offered by the driver" if not g["available"] else (g["mode"] or "?")
+    if g["available"] or st["laptop"]["legion"]:
+        print(f"{'Graphics mode':<24}" + ("not offered by the driver" if not g["available"] else (g["mode"] or "?")
           + (f", {g['pending']} after a restart" if g["pending"] else "")))
     if st["rtx"]:
         print(f"{'RTX':<24}{ {'active': 'awake', 'suspended': 'asleep', 'off': 'not on the bus'}.get(st['rtx'], st['rtx'])}")
     t = [f"CPU {s['cpu_temp']} °C"] if s["cpu_temp"] else []
     t += [f"GPU {s['gpu_temp']} °C"] if s["gpu_temp"] else []
     print(f"{'Temperatures':<24}{', '.join(t) or '?'}")
-    print(f"{'Fans':<24}{', '.join(str(f['rpm']) + ' rpm' for f in s['fans']) or '?'}")
+    if s["fans"] or st["laptop"]["legion"]:
+        print(f"{'Fans':<24}{', '.join(str(f['rpm']) + ' rpm' for f in s['fans']) or '?'}")
     print(f"{'Battery':<24}{b['percent']}%, {b['state']}" + (f", health {b['health']}%" if b["health"] else ""))
     if st["vantage"]:
-        print("\nLenovo Vantage is still installed: sudo legionctl remove-vantage")
+        print("\nLenovo Vantage is still installed: sudo laptopctl remove-vantage")
     return 0
 
 
@@ -175,7 +179,7 @@ def remove_vantage(dry):
     if dry:
         return 0
     if os.geteuid() != 0 and not ROOT:
-        print("Run it with sudo: sudo legionctl remove-vantage", file=sys.stderr)
+        print("Run it with sudo: sudo laptopctl remove-vantage", file=sys.stderr)
         return 1
     os.makedirs(os.path.dirname(ROOT + BACKUP), exist_ok=True)
     backup = ROOT + BACKUP

@@ -1,4 +1,4 @@
-"""Legion Control's hardware layer: the Legion driver (PNP0C09:00) and ideapad_acpi (VPC2004:00) files in sysfs.
+"""Laptop Control's hardware layer: the Legion driver (PNP0C09:00) and ideapad_acpi (VPC2004:00) files in sysfs.
 Everything goes by which files exist, so other Lenovo laptops (such as the V14 G5 IRL, 83HD) get what their drivers offer.
 
 Rule: never wake the RTX to read something. Every read goes through rd(), which refuses anything of the graphics
@@ -6,7 +6,7 @@ card's except the three values the kernel answers from its own memory (RTX_SAFE)
 notify_dgpu file, which does wake the card, is never used."""
 import glob, os, time
 
-SYS = os.environ.get("LEGION_CONTROL_SYS", "/sys")
+SYS = os.environ.get("LAPTOP_CONTROL_SYS", "/sys")
 RTX_SAFE = ("vendor", "class", "power/runtime_status")
 
 MODES = {1: "quiet", 2: "balanced", 3: "performance", 255: "custom", 224: "extreme"}
@@ -261,7 +261,7 @@ class Laptop:
                 "bios": rd_safe(f"{d}/bios_version") or "", "legion": self.is_legion()}
 
     def read_files(self):
-        """Every driver file the service reads, for `legionctl check`."""
+        """Every driver file the service reads, for `laptopctl check`."""
         files = []
         for key in SWITCHES:
             p, _ = self.switch_file(key)

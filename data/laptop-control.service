@@ -1,12 +1,12 @@
 [Unit]
-Description=Legion Control (Lenovo Legion settings)
+Description=Laptop Control (Lenovo laptop settings)
 After=systemd-modules-load.service
 
 [Service]
-ExecStart=/usr/lib/legion-control/legionctld
+ExecStart=/usr/lib/laptop-control/laptopctld
 Restart=on-failure
 RestartSec=2
-RuntimeDirectory=legion-control
+RuntimeDirectory=laptop-control
 RuntimeDirectoryPreserve=yes
 # No device files at all: the service cannot open /dev/nvidia*, so it can't wake the RTX that way
 PrivateDevices=yes

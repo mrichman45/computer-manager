@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Legion Control
+Name=Laptop Control
 GenericName=Laptop settings
 Comment=Power modes, fans, battery charging, display overdrive, keyboard and touchpad switches, graphics mode
-Exec=legion-control
+Exec=laptop-control
 Icon=computer-laptop
 Categories=Settings;HardwareSettings;
 Keywords=lenovo;legion;vantage;fan;power mode;battery;conservation;rapid charge;overdrive;fn lock;touchpad;hybrid;gpu;

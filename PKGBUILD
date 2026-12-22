@@ -1,14 +1,16 @@
 # Build from this checkout:  makepkg -si
-pkgname=legion-control
-pkgver=0.1.0
+pkgname=laptop-control
+pkgver=0.2.0
 pkgrel=1
-pkgdesc="Lenovo Vantage replacement for the Legion Pro 7: power modes, fans, charging, overdrive, key and touchpad switches, graphics mode; app and Plasma widget"
+pkgdesc="Lenovo Vantage replacement for the Legion Pro 7 16IRX8H and V14 G5 IRL: power modes, fans, charging, overdrive, key and touchpad switches, graphics mode; app and Plasma widget"
 arch=(any)
-url="https://github.com/mrichman45/legion-control"
+url="https://github.com/mrichman45/laptop-control"
 license=(GPL-3.0-or-later)
 depends=(python systemd glib2 plasma-workspace qt6-declarative kirigami qqc2-desktop-style)
-optdepends=('lenovolegionlinux-dkms: the Legion driver (or lenovolegionlinux-dkms-git); most settings need it')
-install=legion-control.install
+optdepends=('lenovolegionlinux-dkms: the Legion driver (or lenovolegionlinux-dkms-git); most settings on a Legion need it')
+conflicts=(legion-control)          # its name in 0.1.0
+replaces=(legion-control)
+install=laptop-control.install
 source=()
 
 package() {
