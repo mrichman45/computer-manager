@@ -10,16 +10,22 @@ post_upgrade() {
   systemctl daemon-reload 2>/dev/null || true
   systemctl try-restart laptop-control.service 2>/dev/null || true
   systemctl try-restart laptop-control-debounce.service 2>/dev/null || true
+  if [ ! -e /etc/systemd/system/legion-system.service ]; then
+    systemctl try-restart legion-system.service 2>/dev/null || true
+  fi
   if [ -e /usr/lib/systemd/system/thermald.service ] && grep -qx 83HD /sys/class/dmi/id/product_name 2>/dev/null; then
     echo ">> thermald isn't needed any more:  sudo pacman -Rns thermald"
   fi
-  if [ -e /usr/local/bin/legion-fn ] || [ -e /etc/systemd/system/key-debounce.service ] || [ -e /usr/local/bin/webcam ]; then
+  if [ -e /usr/local/bin/legion-fn ] || [ -e /usr/local/bin/legion-system ] || [ -e /etc/systemd/system/key-debounce.service ] || [ -e /usr/local/bin/webcam ]; then
     if grep -qi legion /sys/class/dmi/id/product_version 2>/dev/null; then
-      echo ">> Move the camera switch, keyboard filter and Lenovo keys into Laptop Control:  laptopctl transfer"
+      echo ">> Move the Legion services into Laptop Control:  laptopctl transfer"
     fi
   fi
 }
 pre_remove() {
+  if [ ! -e /etc/systemd/system/legion-system.service ]; then
+    systemctl disable --now legion-system.service 2>/dev/null || true
+  fi
   systemctl disable --now laptop-control-debounce.service 2>/dev/null || true
   systemctl disable --now laptop-control.service 2>/dev/null || true
 }

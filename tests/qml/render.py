@@ -88,7 +88,7 @@ for t in ("Label", "Button", "ToolButton", "ProgressBar", "ItemDelegate"):
     qmlRegisterType(QUrl.fromLocalFile(os.path.join(STUBS, "pc_" + t + ".qml")), "org.kde.plasma.components", 3, 0, t)
 
 STATUS = {
-    "service": "running", "version": "0.5.2", "vantage": False,
+    "service": "running", "version": "0.6.0", "vantage": False,
     "laptop": {"name": "Legion Pro 7 16IRX8H", "type": "82WQ", "bios": "KWCN54WW", "legion": True},
     "driver": {"legion": True, "ideapad": True}, "mode": "balanced", "modes": ["quiet", "balanced", "performance", "custom"],
     "switches": dict({k: {"available": True, "on": k in ("charge_limit", "overdrive", "touchpad")} for k in (
@@ -99,7 +99,8 @@ STATUS = {
     "battery": {"percent": 79, "state": "Not charging", "charger": True, "watts": 0, "health": 91},
 }
 STATUS["switches"].update(camera={"available": True, "on": True}, rtx_audio={"available": True, "on": False},
-                          keyboard_filter={"available": True, "on": True, "ms": 45}, lenovo_keys={"available": True, "on": True})
+                          keyboard_filter={"available": True, "on": True, "ms": 45}, lenovo_keys={"available": True, "on": True},
+                          legion_power={"available": True, "on": True}, legion_session={"available": True, "on": True})
 BUSY = dict(STATUS, mode="custom", vantage=True, rtx="active", graphics={"available": True, "mode": "hybrid", "pending": "discrete"},
             sensors={"cpu_temp": 88, "gpu_temp": 74, "fans": [{"name": "Fan 1", "rpm": 7000}, {"name": "Fan 2", "rpm": 7100}]},
             switches=dict(STATUS["switches"], overdrive={"available": False, "on": None},

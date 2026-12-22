@@ -18,8 +18,10 @@
         rtx_audio      sound through a monitor on the RTX (on keeps the RTX awake)
         keyboard_filter  no double letters from worn keys on connected keyboards
         lenovo_keys    what Fn+R, Fn+N... do, and the pop-ups for them
+        legion_power   legion-system: CPU speed, fans, power cap and RTX for each power mode
+        legion_session legion-session: headset switching, Steam's GPU, keyboard lighting, update reminder
   laptopctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
-  laptopctl transfer                                    Legion: take these over from Checkup's own copies
+  laptopctl transfer                                    Legion: take all of these over from Checkup's own copies
   laptopctl graphics hybrid|discrete                    after the next restart
   laptopctl check                                       list the drivers' values; on a Legion, prove that reading
                                                         them never wakes the RTX
@@ -37,8 +39,12 @@ BACKUP = "/var/lib/laptop-control/vantage-backup.tar.gz"
 NAMES = {"power_limits": "Lenovo's power limits", "fan_full": "Fans at full speed", "charge_limit": "Charge limit", "rapid_charge": "Rapid charging",
          "overdrive": "Display overdrive", "fn_lock": "Fn lock", "win_lock": "Windows key lock",
          "touchpad": "Touchpad", "usb_charging": "USB charging when off",
-         "camera": "Camera", "rtx_audio": "RTX HDMI audio", "keyboard_filter": "Keyboard filter", "lenovo_keys": "Lenovo keys"}
+         "camera": "Camera", "rtx_audio": "RTX HDMI audio", "keyboard_filter": "Keyboard filter", "lenovo_keys": "Lenovo keys",
+         "legion_power": "Power automation", "legion_session": "Session automation"}
 FN_UNIT, OLD_FN = "laptop-control-fn.service", "legion-fn.service"
+SESSION_UNIT = "legion-session.service"
+SESSION_KEYS = {"lenovo_keys": (FN_UNIT, "graphical-session.target"), "legion_session": (SESSION_UNIT, "default.target")}
+GPU_TOOLS = ("gpu-run", "game-gpu", "steam-gpu", "gpu-app")     # menu entries, Steam and Heroic use them in ~/.local/bin
 HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
 USER_UNITS = f"{HOME}/.config/systemd/user"
 OLD_WIDGET = "org.webcamswitch.widget"
@@ -106,28 +112,93 @@ def user_systemctl(*args):
         return str(e)
 
 
-def lenovo_keys(st):
-    """legion-fn runs in your own session, so this command looks after it, not the root service."""
+def session_switch(st, key):
+    """These run in your own session, so this command looks after them, not the root service."""
+    unit, target = SESSION_KEYS[key]
     legion = bool(st.get("laptop", {}).get("legion"))
-    return {"available": legion,
-            "on": os.path.lexists(f"{USER_UNITS}/graphical-session.target.wants/{FN_UNIT}") if legion else None}
+    return {"available": legion, "on": os.path.lexists(f"{USER_UNITS}/{target}.wants/{unit}") if legion else None}
 
 
 def status():
     st = ask({"cmd": "status"})
     if "switches" in st:
-        st["switches"]["lenovo_keys"] = lenovo_keys(st)
+        st["switches"].update({k: session_switch(st, k) for k in SESSION_KEYS})
     return st
 
 
-def set_lenovo_keys(on):
+def set_session_switch(key, on):
     st = ask({"cmd": "status"})
     if "switches" not in st:
         return st
     if not st["laptop"]["legion"]:
         return {"ok": False, "error": "this only works on a Legion"}
-    problem = user_systemctl("enable" if on else "disable", "--now", FN_UNIT)
+    problem = user_systemctl("enable" if on else "disable", "--now", SESSION_KEYS[key][0])
     return {"ok": not problem, "error": problem} if problem else {"ok": True}
+
+
+def text_of(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def transfer_session():
+    """legion-session and the GPU tools, from ~/.local/bin and ~/.config. Returns a problem, or ""."""
+    import moves
+    bin_, lib = f"{HOME}/.local/bin", f"{LIB}/legion"
+    state = f"{HOME}/.local/state/laptop-control"
+    script, unit = f"{bin_}/legion-session", f"{USER_UNITS}/{SESSION_UNIT}"
+    done = f"{state}/session-transferred"
+    first = not os.path.exists(done)
+    os.makedirs(state, exist_ok=True)
+    os.makedirs(bin_, exist_ok=True)
+    edited, take = [], []                              # GPU tools you changed stay yours; the rest become links
+    for t in GPU_TOOLS:
+        p = f"{bin_}/{t}"
+        if os.path.islink(p) and os.readlink(p) == f"{lib}/{t}":
+            continue
+        strip = lambda x: [l for l in x.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        (edited if os.path.exists(p) and strip(text_of(p)) != strip(text_of(f"{lib}/{t}")) else take).append(t)
+    old = [p for p in (script, unit) if os.path.exists(p)]
+    kept, diff = moves.compare(text_of(script), text_of(f"{lib}/legion-session")) if os.path.exists(script) else ("", "")
+    saved = [p for p in [*old, *(f"{bin_}/{t}" for t in take)] if os.path.lexists(p)]
+    if saved:
+        with tarfile.open(f"{state}/session-backup-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz", "w:gz") as t:
+            for p in saved:
+                t.add(p, arcname=os.path.relpath(p, HOME))
+    for t in take:
+        link = f"{bin_}/.{t}.new"
+        if os.path.lexists(link):
+            os.unlink(link)
+        os.symlink(f"{lib}/{t}", link)
+        os.replace(link, f"{bin_}/{t}")
+    if edited:
+        print("Your own changed copies stay in ~/.local/bin:", ", ".join(edited))
+    if diff:
+        with open(f"{state}/legion-session.diff", "w") as f:
+            f.write(diff + "\n")
+        return f"legion-session on this laptop has code this version doesn't, so it was left as it is. The differences are in {state}/legion-session.diff"
+    was_on = session_switch({"laptop": {"legion": True}}, "legion_session")["on"]
+    if kept:
+        conf = f"{HOME}/.config/laptop-control/legion-session.conf"
+        os.makedirs(os.path.dirname(conf), exist_ok=True)
+        new = moves.with_kept(text_of(conf), kept)
+        with open(conf, "w") as f:
+            f.write(new)
+    if old:
+        user_systemctl("disable", "--now", SESSION_UNIT)
+        for p in old:
+            os.unlink(p)
+    user_systemctl("daemon-reload")
+    if (old and was_on) or (first and not old):
+        problem = user_systemctl("enable", "--now", SESSION_UNIT)
+        if problem:
+            return "legion-session didn't start: " + problem
+    with open(done, "w"):
+        pass
+    return ""
 
 
 def transfer():
@@ -146,9 +217,7 @@ def transfer():
     fn_on = os.path.lexists(f"{USER_UNITS}/graphical-session.target.wants/{OLD_FN}")
     first = not os.path.exists(os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control") + "/legion-transferred")
     r = ask({"cmd": "transfer"}, 90)
-    if not r.get("ok"):
-        print("Not transferred:", r.get("error"), file=sys.stderr)
-        return 1
+    problems = [] if r.get("ok") else [r.get("error")]
     if had_fn:
         user_systemctl("disable", "--now", OLD_FN)
         os.unlink(f"{USER_UNITS}/{OLD_FN}")
@@ -156,20 +225,26 @@ def transfer():
     if fn_on or (first and not had_fn):
         problem = user_systemctl("enable", "--now", FN_UNIT)
         if problem:
-            print("The Lenovo keys didn't start:", problem, file=sys.stderr)
-            return 1
+            problems.append("the Lenovo keys didn't start: " + problem)
     if os.path.isdir(f"{HOME}/.local/share/plasma/plasmoids/{OLD_WIDGET}"):
         try:
             subprocess.run(["kpackagetool6", "-t", "Plasma/Applet", "-r", OLD_WIDGET], capture_output=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired) as e:
             print("Couldn't remove the old Webcam Switch widget:", e, file=sys.stderr)
-    print("Done. Laptop Control now runs the camera switch, RTX HDMI audio, keyboard filter and Lenovo keys.\n"
-          "If your panel shows a broken Webcam Switch, right-click it and remove it: the camera is in Laptop Control now.")
+    problem = transfer_session()
+    if problem:
+        problems.append(problem)
+    for p in problems:
+        print("Not moved:", p, file=sys.stderr)
+    if problems:
+        return 1
+    print("Done. Laptop Control now runs everything the Legion needs: legion-system, legion-session, the GPU tools, the camera\n"
+          "switch, RTX HDMI audio, the keyboard filter and the Lenovo keys.")
     return 0
 
 
 def change(key, value, as_json):
-    r = set_lenovo_keys(value) if key == "lenovo_keys" else ask({"cmd": "set", "key": key, "value": value}, 90)
+    r = set_session_switch(key, value) if key in SESSION_KEYS else ask({"cmd": "set", "key": key, "value": value}, 90)
     if r.get("ok") and key == "touchpad":
         kde_touchpad(value)
     if as_json:
@@ -192,7 +267,7 @@ def show(st):
     print(f"{'Power mode':<24}{st['mode'] or '?'}")
     for k, name in NAMES.items():
         v = sw.get(k) or {"available": False, "on": None}
-        if not v["available"] and (k in ("power_limits", "lenovo_keys") or not st["laptop"]["legion"]):
+        if not v["available"] and (k in ("power_limits", *SESSION_KEYS) or not st["laptop"]["legion"]):
             continue                                # a Legion lists what its driver is missing; others what they have
         print(f"{name:<24}" + ("not offered by the driver" if not v["available"] else
                                "?" + (f" ({v['error']})" if v.get("error") else "") if v["on"] is None else

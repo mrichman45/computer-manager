@@ -40,7 +40,8 @@ RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
 DEBOUNCE = f"{STATE}/debounce.json"                         # the keyboard filter's options
 FILTER_UNIT = "laptop-control-debounce.service"
 FILTER_MS = (20, 100, 45)                                   # lowest, highest, normal
-LEGION_KEYS = ("camera", "rtx_audio", "keyboard_filter")
+LEGION_KEYS = ("camera", "rtx_audio", "keyboard_filter", "legion_power")
+LEGION_UNITS = {"keyboard_filter": FILTER_UNIT, "legion_power": "legion-system.service"}
 
 
 class Refused(Exception):
@@ -230,6 +231,8 @@ class Laptop:
         if key == "rtx_audio":                       # the flag only: never touches the card
             managed = os.path.exists(f"{STATE}/rtx-audio-managed")
             return {"available": True, "on": not managed or os.path.exists(f"{ROOT}/etc/rtx-hdmi-audio")}
+        if key == "legion_power":
+            return {"available": True, "on": self.unit_runs(LEGION_UNITS[key])}
         return {"available": True, "on": self.unit_runs(FILTER_UNIT), "ms": self.filter_ms()}
 
     def job(self, name):
@@ -248,8 +251,8 @@ class Laptop:
     def set_extra(self, key, on):
         if not self.is_legion():
             raise Refused("this only works on a Legion")
-        if key == "keyboard_filter":
-            self.systemctl("enable" if on else "disable", "--now", FILTER_UNIT)
+        if key in LEGION_UNITS:
+            self.systemctl("enable" if on else "disable", "--now", LEGION_UNITS[key], timeout=40)
         else:
             self.job(f"{'camera' if key == 'camera' else 'rtx-audio'}-{'on' if on else 'off'}")
         if self.extra(key)["on"] != on:

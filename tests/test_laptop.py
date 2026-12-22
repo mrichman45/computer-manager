@@ -96,7 +96,7 @@ class Settings(Base):
         self.assertEqual((st["mode"], st["rtx"], st["graphics"]["mode"]), ("balanced", "suspended", "hybrid"))
         self.assertEqual({k: v["on"] for k, v in st["switches"].items()},
                          dict(charge_limit=True, rapid_charge=False, overdrive=True, fn_lock=False, win_lock=False,
-                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None, camera=True, rtx_audio=True, keyboard_filter=False))
+                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None, legion_power=False, camera=True, rtx_audio=True, keyboard_filter=False))
         self.assertEqual(st["battery"], dict(percent=79, state="Not charging", charger=True, watts=0.0, health=90))
         self.assertEqual((st["sensors"]["cpu_temp"], [f["rpm"] for f in st["sensors"]["fans"]]), (51, [1900, 2000]))
 
@@ -179,11 +179,12 @@ class OtherLenovo(Base):
 FAKE_SYSTEMCTL = """#!/bin/bash
 echo "$@" >> TMP/systemctl.log
 user=; [ "$1" = --user ] && { user=1; shift; }
-verb=$1; unit=${@: -1}; cg=TMP/sys/fs/cgroup/system.slice/$unit; wants=TMP/home/.config/systemd/user/graphical-session.target.wants
+verb=$1; unit=${@: -1}; cg=TMP/sys/fs/cgroup/system.slice/$unit; t=graphical-session; [ "$unit" = legion-session.service ] && t=default
+wants=TMP/home/.config/systemd/user/$t.target.wants
 case "$verb$user" in
   enable|restart) mkdir -p $cg ;; disable) rm -rf $cg ;;
   enable1) mkdir -p $wants; ln -sf x $wants/$unit ;; disable1) rm -f $wants/$unit ;;
-  is-enabled) [ -e TMP/old-filter-on ] ;;
+  is-enabled) if [ "$unit" = legion-system.service ]; then [ -e TMP/old-system-on ]; else [ -e TMP/old-filter-on ]; fi ;;
   start) j=${unit#*@}; python3 -B TMP/runjob "${j%.service}" ;;
 esac
 """.replace("TMP", TMP)
@@ -213,20 +214,23 @@ class LenovoKeys(Base):
             p.terminate(); p.wait(); p.stdout.close()
 
 
-class LegionExtras(Base):
+class LegionBase(Base):
     """Camera, RTX HDMI audio, keyboard filter, Lenovo keys: through the real daemon, job and CLI; systemctl is fake."""
     def setUp(self):
         super().setUp()
         put(f"{TMP}/systemctl", FAKE_SYSTEMCTL); os.chmod(f"{TMP}/systemctl", 0o755)
         root, lib = f"{TMP}/root", f"{TMP}/lib"
         shutil.rmtree(lib, ignore_errors=True)
-        os.makedirs(f"{lib}/legion"); shutil.copy(f"{APP}/hw.py", lib)
+        os.makedirs(f"{lib}/legion"); shutil.copy(f"{APP}/hw.py", lib); shutil.copy(f"{APP}/moves.py", lib)
+        for f in ("legion-system", "legion-power"):
+            shutil.copy(f"{APP}/legion/{f}", f"{lib}/legion")
+        shutil.rmtree(f"{TMP}/home", ignore_errors=True)
         flags = {"webcam": (f"{root}/var/lib/webcam-switch/off", "off"), "rtx-hdmi-audio": (f"{root}/etc/rtx-hdmi-audio", "on")}
         for name, (flag, when) in flags.items():
             put(f"{lib}/legion/{name}", f'#!/bin/sh\nmkdir -p {os.path.dirname(flag)}; if [ $1 = {when} ]; then touch {flag}; else rm -f {flag}; fi')
             os.chmod(f"{lib}/legion/{name}", 0o755)
         put(f"{TMP}/runjob", f'import os, runpy\nos.environ["LAPTOP_CONTROL_LIB"] = "{lib}"\nrunpy.run_path("{APP}/laptop-control-job", run_name="__main__")')
-        for f in ("systemctl.log", "old-filter-on"):
+        for f in ("systemctl.log", "old-filter-on", "old-system-on"):
             if os.path.exists(f"{TMP}/{f}"):
                 os.unlink(f"{TMP}/{f}")
         self.s = daemon.Service()
@@ -237,9 +241,6 @@ class LegionExtras(Base):
         cli.ask = self.old_ask
         super().tearDown()
 
-    def test_a_missing_command_doesnt_stop_a_job_halfway(self):
-        self.assertEqual(jobs.run("/nonexistent/udevadm", "trigger").returncode, 127)
-
     def on(self, key):
         return cli.status()["switches"][key]["on"]
 
@@ -249,9 +250,14 @@ class LegionExtras(Base):
             rc = cli.main(list(a))
         return rc, out.getvalue() + err.getvalue()
 
+
+class LegionExtras(LegionBase):
+    def test_a_missing_command_doesnt_stop_a_job_halfway(self):
+        self.assertEqual(jobs.run("/nonexistent/udevadm", "trigger").returncode, 127)
+
     def test_switches(self):
         self.assertTrue(self.on("rtx_audio"))            # never switched here: the kernel's normal state
-        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys"):
+        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys", "legion_power", "legion_session"):
             for want in ("off", "on", "off"):
                 rc, out = self.run_cli("set", key, want)
                 self.assertEqual((key, rc, self.on(key)), (key, 0, want == "on"), out)
@@ -314,13 +320,93 @@ class LegionExtras(Base):
         put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
         self.old_install()
         st = cli.status()["switches"]
-        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys"):
+        for key in ("camera", "rtx_audio", "keyboard_filter", "lenovo_keys", "legion_power", "legion_session"):
             self.assertFalse(st[key]["available"])
             self.assertEqual(self.run_cli("set", key, "off")[0], 1)
         self.assertFalse(self.s.answer('{"cmd": "transfer"}')["ok"])
         self.assertIn("Nothing to do", self.run_cli("transfer")[1])
         self.assertTrue(os.path.exists(f"{TMP}/root{jobs.OLD_UNIT}"))
         self.assertFalse(os.path.exists(f"{TMP}/systemctl.log"))
+
+
+class LegionServices(LegionBase):
+    """0.6.0: legion-system, legion-power, legion-session and the GPU tools move here from stability-tester."""
+    def old_services(self, **edit):
+        """As Checkup installed them: the packaged scripts without this package's own lines."""
+        self.root, self.bin = f"{TMP}/root", f"{TMP}/home/.local/bin"
+        for f in ("legion-system", "legion-power", "legion-session", "gpu-run", "game-gpu", "steam-gpu", "gpu-app"):
+            text = "".join(l for l in open(f"{APP}/legion/{f}") if "LAPTOP_CONTROL_DMI" not in l and "laptop-control/legion-" not in l)
+            text = text.replace('DESKTOP_USER=""', "DESKTOP_USER=michael")
+            for a, b in edit.get(f.replace("-", "_"), []):
+                self.assertIn(a, text)
+                text = text.replace(a, b)
+            put((f"{self.root}/usr/local/bin/" if f in jobs.SYS_SCRIPTS else self.bin + "/") + f, text.rstrip("\n"))
+        put(self.root + jobs.SYS_UNIT, "old"); put(f"{self.root}{jobs.SYS_UNIT}.d/10-modprobe.conf", "old")
+        put(self.root + "/etc/pacman.d/hooks/90-legion-reload.hook", "old")
+        units = f"{TMP}/home/.config/systemd/user"
+        put(f"{units}/legion-session.service", "old"); os.makedirs(f"{units}/default.target.wants")
+        os.symlink("x", f"{units}/default.target.wants/legion-session.service")
+        put(f"{TMP}/old-system-on", "")
+
+    def test_services_move_with_their_settings(self):
+        self.old_services(legion_system=[("RED_PL1=125  ", "RED_PL1=130  "), ("BOOST_ON=80 ", "BOOST_ON=82 ")],
+                          legion_session=[("UPDATE_DAYS=7", "UPDATE_DAYS=14")])
+        put(f"{self.root}{jobs.SYS_UNIT}.d/mine.conf", "keep me")
+        rc, out = self.run_cli("transfer")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([f for f in jobs.SYS_FILES if os.path.lexists(self.root + f)], [])
+        conf = get(f"{self.root}/etc/laptop-control/legion-system.conf").splitlines()[1:]
+        self.assertEqual(sorted(l.split()[0] for l in conf), ["BOOST_ON=82", "RED_PL1=130"])
+        self.assertIn("DESKTOP_USER=michael", get(f"{self.root}/etc/laptop-control/legion-power.conf"))
+        self.assertIn("UPDATE_DAYS=14", get(f"{TMP}/home/.config/laptop-control/legion-session.conf"))
+        self.assertEqual(get(self.root + jobs.MODULES), "legion_laptop")
+        self.assertTrue(os.path.exists(f"{self.root}{jobs.SYS_UNIT}.d/mine.conf"))
+        for t in cli.GPU_TOOLS:                                       # the old paths still work
+            self.assertEqual(os.readlink(f"{self.bin}/{t}"), f"{APP}/legion/{t}")
+        self.assertFalse(os.path.exists(f"{self.bin}/legion-session"))
+        self.assertEqual((self.on("legion_power"), self.on("legion_session")), (True, True))
+        backups = [f for d in (f"{TMP}/state", f"{TMP}/home/.local/state/laptop-control") for f in os.listdir(d) if "backup" in f]
+        self.assertEqual(len(backups), 2)
+        self.run_cli("set", "legion_power", "off"); self.run_cli("set", "legion_session", "off")
+        self.assertEqual(self.run_cli("transfer")[0], 0)              # again: what you switched off stays off
+        self.assertEqual((self.on("legion_power"), self.on("legion_session")), (False, False))
+
+    def test_changed_code_is_left_alone(self):
+        self.old_services(legion_system=[("sleep 2\n", "sleep 3\n")], legion_session=[("sleep 120 ", "sleep 60 ")],
+                          gpu_run=[("on_ac=no", "on_ac=yes")])
+        rc, out = self.run_cli("transfer")
+        self.assertEqual(rc, 1)
+        self.assertIn("legion-system on this laptop has code", out); self.assertIn("legion-session on this laptop has code", out)
+        self.assertIn("sleep 3", get(f"{TMP}/state/legion-system.diff"))
+        for p in (self.root + jobs.SYS_UNIT, f"{self.root}/usr/local/bin/legion-system", f"{self.root}/usr/local/bin/legion-power",
+                  f"{self.bin}/legion-session", f"{TMP}/home/.config/systemd/user/legion-session.service"):
+            self.assertTrue(os.path.exists(p), p)
+        self.assertNotIn("legion-system", get(f"{TMP}/systemctl.log").replace("is-enabled", ""))
+        self.assertFalse(os.path.islink(f"{self.bin}/gpu-run")); self.assertTrue(os.path.islink(f"{self.bin}/game-gpu"))
+
+    def test_services_that_were_off_stay_off(self):
+        self.old_services(); os.unlink(f"{TMP}/old-system-on")
+        os.unlink(f"{TMP}/home/.config/systemd/user/default.target.wants/legion-session.service")
+        self.assertEqual(self.run_cli("transfer")[0], 0)
+        self.assertEqual((self.on("legion_power"), self.on("legion_session")), (False, False))
+
+    def test_scripts_and_units_refuse_the_v14(self):
+        put(f"{TMP}/v14", "Lenovo V14 G5 IRL")
+        for f in ("legion-system", "legion-power", "legion-session"):
+            r = subprocess.run([f"{APP}/legion/{f}", "status"], capture_output=True, text=True, timeout=10,
+                               env=dict(os.environ, LAPTOP_CONTROL_DMI=f"{TMP}/v14", HOME=f"{TMP}/nohome"))
+            self.assertEqual((r.returncode, r.stdout), (1, ""), f)
+            self.assertIn("only works on a Legion", r.stderr)
+        self.assertFalse(os.path.exists(f"{TMP}/nohome"))
+        for u in ("legion-system", "legion-session"):
+            self.assertIn("ExecCondition=/usr/bin/grep -qi legion", open(f"{APP}/../data/legion/{u}.service").read())
+
+    def test_v14_keeps_everything_where_it_is(self):
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        self.old_services()
+        self.assertIn("Nothing to do", self.run_cli("transfer")[1])
+        self.assertTrue(os.path.exists(self.root + jobs.SYS_UNIT) and not os.path.islink(f"{self.bin}/gpu-run"))
+        self.assertFalse(os.path.exists(self.root + jobs.MODULES))
 
 
 def make_vault(packed=True):

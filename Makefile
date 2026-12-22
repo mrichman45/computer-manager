@@ -10,10 +10,15 @@ install:
 	install -Dm755 app/laptopctld $(LIB)/laptopctld
 	install -Dm644 app/hw.py $(LIB)/hw.py
 	install -Dm644 app/limits.py $(LIB)/limits.py
+	install -Dm644 app/moves.py $(LIB)/moves.py
 	install -Dm755 -t $(LIB)/legion app/legion/webcam app/legion/rtx-hdmi-audio app/legion/key-debounce app/legion/legion-fn
+	install -Dm755 -t $(LIB)/legion app/legion/legion-system app/legion/legion-power app/legion/legion-session \
+	  app/legion/gpu-run app/legion/game-gpu app/legion/steam-gpu app/legion/gpu-app
 	install -Dm755 app/laptop-control-job $(LIB)/laptop-control-job
-	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system data/legion/laptop-control-debounce.service data/legion/laptop-control-job@.service
-	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/user data/legion/laptop-control-fn.service
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system data/legion/laptop-control-debounce.service data/legion/laptop-control-job@.service \
+	  data/legion/legion-system.service
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/user data/legion/laptop-control-fn.service data/legion/legion-session.service
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/libalpm/hooks data/legion/90-laptop-control-legion.hook
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/udev/rules.d data/legion/72-laptop-control-legion.rules
 	printf '%s\n' '$(VERSION)' > VERSION.tmp
 	install -Dm644 VERSION.tmp $(LIB)/VERSION

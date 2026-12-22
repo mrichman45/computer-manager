@@ -14,13 +14,18 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   `remove-vantage`.
 - `app/legion/`, `data/legion/`: Legion-only extras moved from stability-tester (0.4.0): webcam, rtx-hdmi-audio,
   key-debounce, legion-fn. Everything checks `is_legion()`; the udev rules check the model too.
+- 0.6.0: also legion-system, legion-power, legion-session and the GPU tools, code unchanged. Units keep their names; both
+  have an `ExecCondition` for the model, and the scripts check it too. Settings files are read after the defaults
+  (`moves.py` finds what an old copy set differently). `legion_power` and `legion_session` are their switches.
+  `/etc/modules-load.d/legion.conf` is written by the job, not packaged, so the V14 never loads that module.
+  `ntfs-autofix.sh` stays in stability-tester (his data drive, not the laptop). `intel-run` too (its step 033).
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
 ## Rules
 
 - **Never wake the RTX to read something.** No nvidia-smi, no PCI config space, never `notify_dgpu`.
-- No overclocking or power limits of our own: his `legion-system` (stability-tester, `tools/legion/`) owns those, and CPU
+- No overclocking or power limits of our own: `legion-system` (`app/legion/`) owns those, and CPU
   caps, fan boost and power-profiles-daemon per mode. `legion-fn` owns the Fn keys' on-screen display.
 - Full-speed fans: KWCN firmware answers EBUSY outside Custom mode. `/run/laptop-control/fan-full` tells
   `legion-system` to leave the fans alone.
@@ -46,7 +51,7 @@ while it's there.
 Legion (0.5.1, 2026-12-22): `transfer` kept his settings; `check` never woke the RTX (0.2.0); overdrive, Windows key,
 camera and full-speed fans work (5600-5700 rpm in Custom, held 40 s, back to Performance); Fn+R works. Fn+Esc's signal
 came for 1 of 2 presses, so since 0.5.2 legion-fn watches `fn_lock` itself. The RTX also sleeps on the charger with
-nvidia-powerd running. Open: Fn+Esc's pop-up in 0.5.2, RTX HDMI audio, the app window and the widget.
+nvidia-powerd running. Open: 0.6.0's move of legion-system and legion-session, Fn+Esc's pop-up in 0.5.2, RTX HDMI audio, the app window and the widget.
 V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work from the terminal; it
 offers `conservation_mode`, `fn_lock`, `usb_charging`. The owner approved 0.2.1's KDE power profile sync after trying it.
 Open: the app, the widget, and 0.5.0's power limits (26 W in Performance, also after Balanced? do SEN1 and SEN2 exist as

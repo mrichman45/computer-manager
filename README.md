@@ -51,9 +51,19 @@ These came from the Legion guide in stability-tester and only work on a Legion; 
 | RTX HDMI audio | `legion/rtx-hdmi-audio`; `legion-system`'s automatic switching still works alongside it |
 | Keyboard filter | `laptop-control-debounce.service` (root, no network); options in `/var/lib/laptop-control/debounce.json` |
 | Lenovo keys | `laptop-control-fn.service` in your own session |
+| Power automation | `legion-system.service` (root), with `legion/legion-power`: CPU speed and power cap, fans and RTX for each power mode |
+| Session automation | `legion-session.service` in your own session: headsets, Steam's GPU, keyboard lighting, update reminder |
+
+`gpu-run`, `game-gpu`, `steam-gpu` and `gpu-app` are links in `~/.local/bin`, so menu entries, Steam and Heroic find them
+where they always were.
+
+**Your own values** for these scripts go in files that updates don't touch, with the names from the top of each script:
+`/etc/laptop-control/legion-system.conf`, `/etc/laptop-control/legion-power.conf` and
+`~/.config/laptop-control/legion-session.conf`. For example `RED_PL1=130`; then restart the service.
 
 `laptopctl transfer` takes over from the copies Checkup installed. It keeps their settings and puts a backup of the old
-files in `/var/lib/laptop-control/`. The old Webcam Switch widget goes; the camera is in the app and the panel widget.
+files in `/var/lib/laptop-control/` and `~/.local/state/laptop-control/`. A script whose code you changed is left alone, and
+the differences are saved there. The old Webcam Switch widget goes; the camera is in the app and the panel widget.
 
 ## Install
 

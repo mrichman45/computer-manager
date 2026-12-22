@@ -344,6 +344,20 @@ Kirigami.ApplicationWindow {
                         about: "Sound through a monitor or TV on the HDMI port. While it's on, the RTX stays awake and uses more battery."
                     }
 
+                    Section { text: "Automation"; visible: root.sw("legion_power").available }
+                    SwitchRow {
+                        key: "legion_power"
+                        visible: info.available
+                        name: "Power automation"
+                        about: "Sets the CPU's speed and power cap, the fans and the RTX for each power mode, on the charger and on battery."
+                    }
+                    SwitchRow {
+                        key: "legion_session"
+                        visible: info.available
+                        name: "Session automation"
+                        about: "Switches sound to headsets and TVs, keeps Steam on the right GPU, runs the keyboard lighting and reminds you to update."
+                    }
+
                     Section { text: "Keyboard and touchpad"; visible: root.shown("fn_lock") || root.shown("win_lock") || root.shown("touchpad") }
                     SwitchRow {
                         key: "fn_lock"
