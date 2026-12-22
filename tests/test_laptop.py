@@ -1,6 +1,6 @@
 """Laptop Control against a simulated laptop: a sysfs folder whose driver files behave like the 16IRX8H's (BIOS
 KWCN): full-speed fans refused outside Custom mode. The service runs for real, over its socket. No root, no laptop."""
-import contextlib, importlib.machinery, importlib.util, io, json, lzma, os, shutil, struct, sys, tempfile, threading, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, lzma, os, shutil, subprocess, struct, sys, tempfile, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(os.path.dirname(HERE), "app")
@@ -187,6 +187,30 @@ case "$verb$user" in
   start) j=${unit#*@}; python3 -B TMP/runjob "${j%.service}" ;;
 esac
 """.replace("TMP", TMP)
+
+
+class LenovoKeys(Base):
+    """legion-fn for real, with a fake gdbus that notes each pop-up."""
+    def test_fn_lock_shows_without_the_keys_signal(self):
+        log = f"{TMP}/osd.log"
+        put(log, "")
+        put(f"{TMP}/bin/gdbus", f'#!/bin/sh\nfor a; do t="$a"; done; echo "$t" >> {log}'); os.chmod(f"{TMP}/bin/gdbus", 0o755)
+        p = subprocess.Popen([sys.executable, f"{APP}/legion/legion-fn"], stdout=subprocess.PIPE, text=True,
+                             env=dict(os.environ, LEGION_FN_SYS=SYS, PATH=f"{TMP}/bin:{os.environ['PATH']}"))
+        try:
+            self.assertIn("started", p.stdout.readline())
+            shown = lambda: [l for l in open(log).read().splitlines() if l]
+            for n, (value, text) in enumerate(((1, "Fn Lock on"), (0, "Fn Lock off"), (1, "Fn Lock on")), 1):
+                real_wr(f"{IDEAPAD}/fn_lock", value)
+                for _ in range(60):
+                    if len(shown()) >= n:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(shown()[-1:], [text])
+            time.sleep(0.6)
+            self.assertEqual(len(shown()), 3, "one pop-up for each change")
+        finally:
+            p.terminate(); p.wait(); p.stdout.close()
 
 
 class LegionExtras(Base):

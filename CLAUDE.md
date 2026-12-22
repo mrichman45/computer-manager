@@ -40,11 +40,13 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 
 ## Not yet tested on the real laptops
 
-0.4.0's Legion extras and `laptopctl transfer`. `rtx-hdmi-auto` exists only on the Legion (never in a repo), so transfer
-leaves `/usr/local/bin/rtx-hdmi-audio` in place while it's there.
+`rtx-hdmi-auto` exists only on the Legion (never in a repo), so transfer leaves `/usr/local/bin/rtx-hdmi-audio` in place
+while it's there.
 
-Legion (0.2.0, 2026-12-22): install, service and status work, and `check` read all 17 values without waking the RTX. Open:
-changing settings (full-speed fans, overdrive, Windows key, modes), the app and the widget.
+Legion (0.5.1, 2026-12-22): `transfer` kept his settings; `check` never woke the RTX (0.2.0); overdrive, Windows key,
+camera and full-speed fans work (5600-5700 rpm in Custom, held 40 s, back to Performance); Fn+R works. Fn+Esc's signal
+came for 1 of 2 presses, so since 0.5.2 legion-fn watches `fn_lock` itself. The RTX also sleeps on the charger with
+nvidia-powerd running. Open: Fn+Esc's pop-up in 0.5.2, RTX HDMI audio, the app window and the widget.
 V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work from the terminal; it
 offers `conservation_mode`, `fn_lock`, `usb_charging`. The owner approved 0.2.1's KDE power profile sync after trying it.
 Open: the app, the widget, and 0.5.0's power limits (26 W in Performance, also after Balanced? do SEN1 and SEN2 exist as

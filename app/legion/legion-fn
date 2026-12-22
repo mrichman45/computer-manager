@@ -112,11 +112,9 @@ def refresh_toggle():
 
 
 def fn_lock():
-    time.sleep(0.2)                        # let the firmware switch first
-    v = read(FN_LOCK)
-    if v in ("0", "1"):
-        osd("input-keyboard", "Fn Lock on" if v == "1" else "Fn Lock off")
-    else:
+    """The key's own signal doesn't come for every press (2026-12-22: 1 of 2), so main() watches the lock itself and
+    shows the bubble. This is only for when it can't be read."""
+    if read(FN_LOCK) not in ("0", "1"):
         osd("input-keyboard", "Fn Lock switched")
 
 
@@ -242,6 +240,7 @@ def find_devices():
 
 def main():
     last_mode = read(PROFILE)
+    last_fn = read(FN_LOCK)
     locks = {k: led_state(k) for k in ("capslock", "numlock")}
     fds, scans, warned, next_look = {}, {}, set(), 0.0
     log("legion-fn started; power mode:", last_mode or "?")
@@ -265,6 +264,11 @@ def main():
             last_mode = mode
             icon, text = MODES.get(mode, ("speedometer", f"Power mode: {mode}"))
             osd(icon, text)
+        fn = read(FN_LOCK)                              # Fn+Esc, or the switch in Laptop Control
+        if fn in ("0", "1"):
+            if last_fn in ("0", "1") and fn != last_fn:
+                osd("input-keyboard", "Fn Lock on" if fn == "1" else "Fn Lock off")
+            last_fn = fn
         for kind, label, icon in (("capslock", "Caps Lock", "input-caps-on"), ("numlock", "Num Lock", "input-num-on")):
             st = led_state(kind)
             if st is not None and locks[kind] is not None and st != locks[kind]:
