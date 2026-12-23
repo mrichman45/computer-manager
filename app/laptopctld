@@ -291,6 +291,8 @@ class Service:
         if key == "mode":
             if self.hold and value != "custom":      # full speed can't outlive Custom mode here
                 self.fans_off(restore_mode=False)
+            if value == "custom" and self.power.on() and self.hw.mode() != "custom":
+                self.power.kde_profile("custom")
             self.hw.set_mode(value)
         elif key == "graphics":
             self.set_graphics(value)

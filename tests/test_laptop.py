@@ -1161,6 +1161,35 @@ class PowerModes(LegionBase):
         finally:
             hw.PPCTL = old; os.unlink(f"{TMP}/active-nvidia-powerd.service")
 
+    def test_custom_mode_stays(self):
+        """power-profiles-daemon also writes platform_profile when its profile is set, which ends Custom mode (seen 2026-12-23)"""
+        put(f"{TMP}/profile", "balanced")
+        put(f"{TMP}/ppctl", f"""#!/bin/sh
+[ "$1" = get ] && exec cat {TMP}/profile
+echo "$2" > {TMP}/profile
+case "$2" in performance) p=performance; n=3 ;; balanced) p=balanced; n=2 ;; *) p=low-power; n=1 ;; esac
+echo $p > {SYS}/firmware/acpi/platform_profile; echo $n > {LEGION}/powermode"""); os.chmod(f"{TMP}/ppctl", 0o755)
+        old, hw.PPCTL, wr = hw.PPCTL, f"{TMP}/ppctl", hw.wr
+        def both(path, value):                           # the two files are one setting in the driver
+            wr(path, value)
+            if path.endswith("/powermode"):
+                put(f"{SYS}/firmware/acpi/platform_profile", {"1": "low-power", "2": "balanced", "3": "performance", "255": "custom"}[str(value)])
+        hw.wr = both
+        try:
+            self.s.power.start(); self.s.power.step()
+            self.assertEqual(self.run_cli("mode", "custom")[0], 0)
+            for _ in range(20):
+                self.s.power.step()
+            self.assertEqual((get(f"{LEGION}/powermode"), get(f"{TMP}/profile")), ("255", "performance"))      # Custom, and the CPU's preference with it
+            self.run_cli("mode", "balanced"); self.s.power.step(); self.assertEqual(get(f"{TMP}/profile"), "balanced")
+            self.run_cli("set", "fan_full", "on")        # goes to Custom too
+            for _ in range(20):
+                self.s.power.step(); self.s.hold_step()
+            self.assertTrue(self.s.hold); self.assertEqual(get(f"{LEGION}/powermode"), "255")
+            self.run_cli("set", "fan_full", "off")
+        finally:
+            hw.PPCTL, hw.wr = old, wr
+
     def test_never_elsewhere(self):
         put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
         self.assertFalse(self.s.power.on()); self.assertEqual(self.run_cli("automation", "RED_PL1", "130")[0], 1)

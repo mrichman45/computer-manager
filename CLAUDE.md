@@ -71,6 +71,8 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 - Power limits, fan curve and RTX clocks are ours since 0.10.0 (the owner lifted his old "no overclocking" rule on 2026-12-23, for the Legion).
   Custom mode belongs to `tuning.py`; in the other modes `power.py` owns the power cap, CPU speed
   caps, fan boost and power-profiles-daemon. Never let both set the same thing. `legion-fn` owns the Fn keys' on-screen display.
+- power-profiles-daemon writes `platform_profile` whenever its profile is set, which ends Custom mode (Legion, 2026-12-23, until 0.11.3; the old
+  legion-system did it too). In Custom `power.py` leaves the daemon alone; laptopctld sets it just before going there.
 - Full-speed fans: KWCN firmware answers EBUSY outside Custom mode. `/run/laptop-control/fan-full` tells
   `power.py` to leave the fans alone.
 - Not a Legion: `sync_kde()` sets power-profiles-daemon after a mode change, because it didn't follow

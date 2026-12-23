@@ -175,6 +175,8 @@ class Power:
         self.run("systemd-run", "--quiet", "--collect", "--no-block", *cmd)
 
     def kde_profile(self, mode):
+        """Setting it also makes the daemon set the laptop's own power mode. So never while in Custom, which that would end:
+        laptopctld asks for it just before it goes to Custom."""
         if not self.yes("SYNC_PROFILE") or not os.path.exists(hardware.PPCTL):
             return
         want = {"quiet": "power-saver", "low-power": "power-saver", "balanced": "balanced"}.get(mode, "performance" if self.charger() else "balanced")
@@ -271,7 +273,10 @@ class Power:
         else:
             self.fans(1, 0)
         if not quick:
-            self.kde_profile(mode)
+            if mode in ("quiet", "low-power", "balanced", "performance"):
+                self.kde_profile(mode)
+            else:
+                self.kde_waits = False
             self.dynamic_boost()
         self.check_tunables()
         put(NO_TURBO, turbo_off)
