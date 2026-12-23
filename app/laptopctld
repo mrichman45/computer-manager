@@ -5,11 +5,13 @@ that's switched on, and on a V14 G5 keep Lenovo's power limits (limits.py).
 
   {"cmd": "status"}                                 -> the whole status
   {"cmd": "set", "key": "charge_limit", "value": true} -> {"ok": true} or {"ok": false, "error": "..."}
+  {"cmd": "tuning"}                                 -> Legion: power limits, fan curve and RTX clocks (tuning.py)
+  {"cmd": "script", "script": "legion-system", "name": "RED_PL1", "value": 125} -> a setting of the Legion's scripts
   {"cmd": "transfer"}                               -> Legion: take over the pieces Checkup installed"""
-import grp, json, os, select, signal, socket, sys, time
+import grp, json, os, select, signal, socket, subprocess, sys, time
 sys.path.insert(0, os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control"))
 from limits import BadVault, Keeper
-import macros
+import automation, macros, tuning
 from hw import Laptop, LEGION_KEYS, Refused, STATE, SWITCHES, SYS, wr
 
 RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
@@ -52,6 +54,7 @@ class Service:
         self.hold = load(HOLD)                       # a crash leaves it behind: carry on holding
         self.stop = False
         self.keeper, self.limits_problem, self.limits_failed = None, "", 0
+        self.tuner = tuning.Tuner(self.hw, log)
         try:
             with open(VERSION_FILE) as f:
                 self.version = f.read().strip()
@@ -239,6 +242,25 @@ class Service:
         if on != self.hw.unit_runs(MACRO_UNIT):          # it reads changes by itself while it runs
             self.hw.systemctl("enable" if on else "disable", "--now", MACRO_UNIT, timeout=20)
 
+    # ---------- the Legion's scripts (automation.py) ----------
+
+    def set_script(self, script, name, value):
+        if not self.hw.is_legion():
+            raise Refused("this only works on a Legion")
+        if script not in ("legion-system", "legion-power"):          # legion-session's belong to the user
+            raise Refused("there's no such setting")
+        lib = f"{os.path.dirname(VERSION_FILE)}/legion"
+        try:
+            new = automation.new_text(script, name, value, lib)
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        if value is False and (script == "legion-power" or name == "TUNABLES"):      # undo it first: switched off, the script won't
+            subprocess.run([f"{lib}/legion-power", "ac"], capture_output=True, timeout=20, env={**os.environ, "QUIET": "1"})
+        automation.write(automation.conf(script), new)
+        log(script, name, "=", value)
+        if self.hw.unit_runs("legion-system.service"):
+            self.hw.systemctl("restart", "legion-system.service", timeout=40)
+
     # ---------- the questions ----------
 
     def status(self):
@@ -270,6 +292,9 @@ class Service:
         elif key == "macros":
             self.set_macros(value)
             value = f"{value['when']}, {len(value['keys'])} keys"
+        elif key == "tuning":
+            self.tuner.change(value)
+            value = "changed"
         elif key == "kbd_backlight":
             self.hw.set_kbd_backlight(value)
         elif not isinstance(value, bool):
@@ -298,6 +323,11 @@ class Service:
                 return self.status()
             if q["cmd"] == "set":
                 self.set(str(q["key"]), q["value"])
+                return {"ok": True}
+            if q["cmd"] == "tuning":
+                return {"ok": True, **self.tuner.status()}
+            if q["cmd"] == "script":
+                self.set_script(str(q["script"]), str(q["name"]), q["value"])
                 return {"ok": True}
             if q["cmd"] == "transfer":
                 self.hw.job("transfer")
@@ -357,9 +387,10 @@ class Service:
             self.hw.allow_serial()
         except OSError as e:
             log("Fn+N can't show the serial number:", e)
-        next_hold = next_limits = 0
+        next_hold = next_limits = next_tuning = 0
         while not self.stop:
-            ready = select.select([srv, wake_r], [], [], HOLD_CHECK if self.hold else LIMITS_CHECK if self.keeper else None)[0]
+            ready = select.select([srv, wake_r], [], [], HOLD_CHECK if self.hold else LIMITS_CHECK if self.keeper
+                                  else tuning.CHECK if self.tuner.busy() else None)[0]
             if srv in ready:
                 try:
                     self.talk(srv.accept()[0])
@@ -371,8 +402,15 @@ class Service:
             if self.keeper and time.monotonic() >= next_limits:
                 self.limits_step()
                 next_limits = time.monotonic() + LIMITS_CHECK
+            if self.tuner.busy() and time.monotonic() >= next_tuning:
+                try:
+                    self.tuner.step()
+                except Exception as e:                   # one odd reply from a driver never stops the service
+                    log("tuning:", repr(e))
+                next_tuning = time.monotonic() + tuning.CHECK
         if self.keeper:
             self.keeper.off()
+        self.tuner.stop()
         if self.hold:                                # never leave the fans roaring with nobody in charge
             self.fans_off()
         srv.close()

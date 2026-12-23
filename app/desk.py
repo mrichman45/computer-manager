@@ -1,6 +1,6 @@
 """The parts of the app that belong to your desktop, not the hardware: the built-in screen, updates and closing apps when a
 game starts. Everything here runs as you."""
-import json, os, re, shutil, subprocess, time
+import json, os, re, shlex, shutil, subprocess, time
 
 HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
 CLOSE = f"{HOME}/.config/laptop-control/auto-close.json"
@@ -191,10 +191,75 @@ def tell_reminders(worked):
     return {"told": told, "left": left}
 
 
+# ---------- Laptop Control itself, and firmware ----------
+
+SOURCE = f"{HOME}/.local/src/laptop-control"             # where makepkg -si is run
+VERSION_FILE = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/VERSION"
+
+
+def git(*a, timeout=30):
+    return run("git", "-C", SOURCE, *a, timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": ""})
+
+
+def number_of(version):
+    return [int(x) for x in re.findall(r"\d+", version or "")]
+
+
+def self_check():
+    """Laptop Control's own newest version on GitHub: {"installed", "latest", "available", "changes"}"""
+    installed = (lines(VERSION_FILE) or [""])[0]
+    if not os.path.isdir(f"{SOURCE}/.git"):
+        raise ValueError(f"the copy Laptop Control was installed from isn't in {SOURCE}")
+    r = git("fetch", "--quiet", "origin", "main")
+    if r.returncode:
+        raise ValueError("GitHub: " + (r.stderr.strip().splitlines() or ["no answer"])[-1])
+    m = re.search(r"^pkgver=(\S+)", git("show", "origin/main:PKGBUILD").stdout, re.M)
+    latest = m[1] if m else ""
+    new = number_of(latest) > number_of(installed)
+    return {"installed": installed, "latest": latest, "available": new,
+            "changes": git("log", "--format=%s", "-n", "15", "HEAD..origin/main").stdout.splitlines() if new else []}
+
+
+def self_update():
+    if not shutil.which("konsole"):
+        raise ValueError("Konsole isn't installed")
+    launch("konsole", "-e", "bash", "-c", f'cd {shlex.quote(SOURCE)} && git switch main && git pull --ff-only && makepkg -si '
+           '&& echo && echo "Done. Close and reopen Laptop Control."; read -rp "Press Enter to close."')
+
+
+def firmware():
+    """What fwupd offers for this laptop and its drives. Only looks; installing is `fwupdmgr update`."""
+    if not shutil.which("fwupdmgr"):
+        raise ValueError("fwupd isn't installed; in a terminal: sudo pacman -S fwupd")
+    run("fwupdmgr", "refresh", "--assume-yes", timeout=90)                # fails when it did this a moment ago, which is fine
+    r = run("fwupdmgr", "get-updates", "--json", timeout=90)
+    try:
+        devices = json.loads(r.stdout or "{}").get("Devices", [])
+    except ValueError:
+        devices = []
+    if r.returncode not in (0, 2):                       # 2 = nothing to do
+        raise ValueError((r.stderr.strip().splitlines() or ["fwupd didn't answer"])[-1])
+    out = []
+    for d in devices:
+        if d.get("Releases"):
+            new = d["Releases"][0]
+            out.append({"name": d.get("Name", "?"), "old": d.get("Version", ""), "new": new.get("Version", ""), "about": new.get("Summary", "")})
+    return out
+
+
+def new_configs():
+    """Settings files an update brought but didn't put in place, because yours was changed"""
+    out = []
+    for folder, _, files in os.walk(f"{ETC}"):           # folders only root can read are skipped
+        out += [f"{folder}/{f}" for f in files if f.endswith(".pacnew")]
+    return sorted(out)
+
+
 # What an update leaves behind. The same things Cachy-Update asks about at the end, found the same way and with its settings.
 
 CACHE = os.environ.get("LAPTOP_CONTROL_CACHE", "/var/cache/pacman/pkg")
 MODULES = "/usr/lib/modules"
+ETC = "/etc"
 
 
 def keep():
@@ -257,6 +322,10 @@ def leftovers():
     names = unused_flatpaks()
     if names:
         out.append(dict(key="flatpak", ask="Remove Flatpak parts no app uses?", yes="Remove them", names=names, about=", ".join(names)))
+    names = new_configs()
+    if names:                                            # no button: a wrong merge can stop the system from starting
+        out.append(dict(key="pacnew", ask="Compare new settings files", yes="", names=names,
+                        about="An update brought a new version of settings you changed, and kept yours. Compare them with: sudo pacdiff\n" + "\n".join(names)))
     return out
 
 

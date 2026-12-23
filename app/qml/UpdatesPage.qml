@@ -18,6 +18,17 @@ Sheet {
     property string cleaning: ""
     property string cleanProblem: ""
     readonly property var asked: questions.filter(function (q) { return kept.indexOf(q.key) < 0 })
+    property var own: null                   // Laptop Control's own version
+    property string ownProblem: ""
+    property var firmware: null
+    property string firmwareState: ""
+    function lookOwn() {
+        app.query("self", function (r) { page.ownProblem = r.ok ? "" : r.error; if (r.ok) page.own = r })
+    }
+    function lookFirmware() {
+        firmwareState = "Looking…"
+        app.query("firmware", function (r) { page.firmwareState = r.ok ? "" : r.error; if (r.ok) page.firmware = r.firmware })
+    }
     function lookLeft() { app.query("leftovers", function (r) { if (r.ok) page.questions = r.leftovers }) }
     function clean(q) {
         cleaning = q.key
@@ -46,7 +57,7 @@ Sheet {
             if (r.ok) { page.found = r.updates; page.history = r.history; page.checked = 0 }
         })
     }
-    onVisibleChanged: if (visible) { look(); if (!installing && !cleaning) lookLeft() }
+    onVisibleChanged: if (visible) { look(); if (!own) lookOwn(); if (!installing && !cleaning) lookLeft() }
     Timer { interval: 4000; repeat: true; running: page.installing > 0; onTriggered: page.look() }
     Card {
         title: page.found === null ? "Look for updates" : page.found.length ? page.found.length + " updates are waiting" : "Everything is up to date"
@@ -97,11 +108,12 @@ Sheet {
                 name: modelData.ask
                 about: modelData.about
                 Pill {
-                    text: modelData.key === "restart" ? "Later" : "Keep"
+                    text: modelData.key === "restart" || modelData.key === "pacnew" ? "Later" : "Keep"
                     enabled: page.cleaning === ""
                     onClicked: page.kept = page.kept.concat([modelData.key])
                 }
                 Pill {
+                    visible: modelData.yes !== ""
                     strong: true
                     text: page.cleaning === modelData.key ? "Working…" : modelData.yes
                     enabled: page.cleaning === ""
@@ -109,6 +121,30 @@ Sheet {
                 }
             }
         }
+    }
+    Card {
+        title: "Laptop Control"
+        note: page.ownProblem !== "" ? page.ownProblem : !page.own ? "Looking for a newer version…"
+              : page.own.available ? "Version " + page.own.latest + " is ready. You have " + page.own.installed + "." : "Version " + page.own.installed + " is the newest."
+        Repeater {
+            model: page.own ? page.own.changes : []
+            delegate: QQC2.Label { required property string modelData; text: "• " + modelData; color: app.dim; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        }
+        RowLayout {
+            Pill { text: "Check again"; onClicked: { page.own = null; page.lookOwn() } }
+            Pill { visible: !!page.own && page.own.available; strong: true; text: "Update Laptop Control"
+                onClicked: app.query("self update", function (r) { page.ownProblem = r.ok ? "Updating in Konsole. Reopen Laptop Control when it's done." : r.error }) }
+        }
+    }
+    Card {
+        title: "Firmware"
+        note: page.firmwareState !== "" ? page.firmwareState : page.firmware === null ? "Looks for BIOS and drive updates that the makers offer for Linux. It only looks." + (app.isLegion ? " It may wake the RTX for a moment." : "")
+              : page.firmware.length ? "To install them, on the charger, in a terminal: fwupdmgr update" : "Nothing newer is offered for Linux. The maker's website may still have a newer BIOS."
+        Repeater {
+            model: page.firmware || []
+            delegate: Reading { required property var modelData; name: modelData.name; value: modelData.old + " → " + modelData.new }
+        }
+        Pill { text: "Look for firmware"; enabled: page.firmwareState !== "Looking…"; onClicked: page.lookFirmware() }
     }
     Card {
         title: "Update history"

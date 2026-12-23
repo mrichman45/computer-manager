@@ -46,14 +46,23 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 - 0.9.3: no updater is a dependency (the owner's words: "It checks any tool that is an updater"). `UPDATERS`/`updaters()` finds what's there,
   `update_command()` picks cachy-update, arch-update, paru, yay, pikaur, then pacman (+ flatpak). `waiting()` lists repos, AUR and Flatpak; the weekly
   reminder goes by the repos only (`updates()`). Octopi's notifier watches pacman's database itself; Pamac's tray only follows its own schedule.
+- 0.10.0: `app/tuning.py` (run by laptopctld, settings in `/var/lib/laptop-control/tuning.json`): limits and curve in Custom mode only, read back
+  after writing (the driver clamps to the firmware's range), Lenovo's values kept in `/run/laptop-control/tuning-before`. The curve is only offered
+  when the driver's `fancurve_speed_unit` says `level`: older ones wrote percentages, probably why the fans ran near the top with legiond's curves
+  on this board. RTX values only while the card is awake. Clocks: `legion/gpu-tuning` (NVML through ctypes, `laptop-control-gpu.service`), started by
+  laptopctld; `gpu-clocks-running` holds the boot id, so a crash switches the overclock off. No CPU voltage or multiplier: the driver has no working
+  call for it on KWCN, and it would need raw MSR writes.
+  `app/automation.py`: the settings of the three Legion scripts, still NAME=value in their .conf files (`moves.py` format).
+  `desk.py`: `self_check()`/`self_update()` (git in `~/.local/src/laptop-control`), `firmware()` (fwupd, only on a click, only looks), `.pacnew` list.
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
 ## Rules
 
 - **Never wake the RTX to read something.** No nvidia-smi, no PCI config space, never `notify_dgpu`.
-- No overclocking or power limits of our own: `legion-system` (`app/legion/`) owns those, and CPU
-  caps, fan boost and power-profiles-daemon per mode. `legion-fn` owns the Fn keys' on-screen display.
+- Power limits, fan curve and RTX clocks are ours since 0.10.0 (the owner lifted his old "no overclocking" rule on 2026-12-23, for the Legion).
+  Custom mode belongs to `tuning.py`; in the other modes `legion-system` (`app/legion/`) owns the power cap, CPU speed
+  caps, fan boost and power-profiles-daemon. Never let both set the same thing. `legion-fn` owns the Fn keys' on-screen display.
 - Full-speed fans: KWCN firmware answers EBUSY outside Custom mode. `/run/laptop-control/fan-full` tells
   `legion-system` to leave the fans alone.
 - Not a Legion: `sync_kde()` sets power-profiles-daemon after a mode change, because it didn't follow
@@ -77,6 +86,9 @@ while it's there.
 
 MSI GF75 (0.8.0): nothing yet, only a simulated msi-ec. Which side Fn is on from the factory, whether the modes survive a restart, and
 the names of its fans and battery are unknown.
+
+0.10.0: nothing on the real Legion yet: which limits exist and their real ranges, whether the curve keeps its temperature steps on the new board,
+whether clocks survive the RTX's sleep, NVML's memory offset scale.
 
 0.9.0: on the V14 `status`, `info` and `screen` work, and Performance gives 26 W (2026-12-23). Not yet: the window there, 0.9.1's reminders, and on the
 Legion everything, above all macro-keys (does the c988 accept the new codes, do they come back, does recording get the right codes on Wayland),

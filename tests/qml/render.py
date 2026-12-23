@@ -138,6 +138,16 @@ MSI = dict(V14, laptop={"name": "MSI GF75 Thin 10SCXR", "type": "MS-17F4", "bios
                          fn_left={"available": True, "on": True}, speaker_tuning={"available": True, "on": True}))
 MSI_NO_DRIVER = dict(MSI, driver={"legion": False, "ideapad": False, "msi": False}, mode=None, modes=[], kbd_backlight={"available": False, "level": None, "max": 0},
                      switches=off, sensors={"cpu_temp": 58, "gpu_temp": None, "fans": []})
+sys.path.insert(0, os.path.join(ROOT, "app"))
+os.environ["LAPTOP_CONTROL_ROOT"] = os.environ["LAPTOP_CONTROL_HOME"] = "/nonexistent"
+import automation
+TUNING = {"ok": True, "available": True, "custom": True, "rtx_awake": False, "cpu_watts": 120,
+          "settings": {"on": True, "values": {"cpu_long": 140, "gpu_boost": 25}, "curve": [1, 1, 2, 3, 4, 6, 7, 8, 10, 10], "clocks": {"core": 120, "mem": 500}, "clocks_on": True, "stopped": False},
+          "limits": {k: {"low": lo, "high": hi, "unit": u, "now": n, "normal": n, "problem": p, "waits": n is None} for k, lo, hi, u, n, p in (
+              ("cpu_long", 35, 157, "W", 120, "the laptop made it 120 W"), ("cpu_short", 35, 200, "W", 162, ""), ("cpu_both", 35, 157, "W", 55, ""), ("cpu_tau", 1, 56, "s", 28, ""),
+              ("cpu_temp", 75, 100, "°C", 100, ""), ("gpu_base", 60, 175, "W", None, ""), ("gpu_boost", 0, 25, "W", None, ""), ("gpu_temp", 70, 87, "°C", None, ""))},
+          "curve": {"available": True, "now": [1, 1, 2, 3, 4, 6, 7, 8, 10, 10], "normal": list(range(1, 11)), "low": [1, 1, 1, 1, 1, 1, 1, 3, 6, 8], "rpm": [1600, 2000, 2400, 2800, 3200, 3600, 4000, 4400, 4900, 5400], "problem": ""},
+          "clocks": {"high": {"core": 300, "mem": 1500}}}
 DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now laptop-control.service"}
 
 
@@ -163,6 +173,12 @@ class Harness(QObject):
             return json.dumps({"ok": True, "finished": 0, "with": "Cachy-Update", "updaters": ["Cachy-Update", "paru", "Discover", "pacman"], "known": {"time": 1798000000, "updates": [{"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}, {"name": "org.x.App", "old": "", "new": ""}]},
                                "updates": [{"name": "linux-cachyos", "old": "7.4.1-1", "new": "7.4.2-1"}, {"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}],
                                "history": [{"date": "2026-12-20", "count": 64, "names": ["mesa", "qt6-base", "nvidia-utils"]}, {"date": "2026-12-13", "count": 1, "names": ["firefox"]}]})
+        if cmd.startswith("laptopctl tuning"):
+            return json.dumps(TUNING)
+        if cmd.startswith("laptopctl automation"):
+            return json.dumps({"ok": True, "settings": automation.shown(os.path.join(ROOT, "app/legion"))})
+        if cmd == "laptopctl self --json":
+            return json.dumps({"ok": True, "installed": "0.9.3", "latest": "0.10.0", "available": True, "changes": ["Tuning for the Legion (0.10.0)"]})
         if cmd == "laptopctl leftovers --json":
             return json.dumps({"ok": True, "leftovers": [
                 {"key": "restart", "ask": "Restart now?", "yes": "Restart", "names": [], "about": "The kernel was updated. Until you restart, things you plug in may not work."},
@@ -216,7 +232,11 @@ def run(path, status, pages, prefix):
         def click(item):
             QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, item.mapToScene(QPointF(item.property("width") / 2, item.property("height") / 2)).toPoint())
         def seen(name):
-            return next(o for o in root.findChildren(QObject, name) if o.property("visible"))
+            def walk(item):                              # rows of a Repeater are only children on screen, not of the object tree
+                for c in item.childItems():
+                    yield c
+                    yield from walk(c)
+            return next(o for o in [*root.findChildren(QObject, name), *(i for i in walk(root.contentItem()) if i.objectName() == name)] if o.property("visible"))
         # a refused change: the switch goes back and the reason shows
         root.setProperty("page", "display"); settle(500)
         n, toggle = len(h.commands), seen("overdrive")
@@ -260,6 +280,20 @@ def run(path, status, pages, prefix):
         shot = win.grabWindow(); shot.save(os.path.join(SHOTS, "app-diagnostics.png"))
         if not any(shot.pixelColor(x, y).name() == "#8fb8ff" for x in range(500, 1100, 7) for y in range(200, 480)):
             warnings.append("the temperature chart has no line")
+        # tuning: a change waits for Apply, and Undo really shows the old state again
+        root.setProperty("page", "tuning"); settle(400)
+        use = seen("tune-cpu_short-use"); click(use); settle(300)
+        if not seen("tune-cpu_short-slider") or not use.property("checked"):
+            warnings.append("switching a limit on didn't show its slider")
+        same = seen("tune-cpu_short-use"); settle(3500)                  # over a refresh
+        if seen("tune-cpu_short-use") is not same or not same.property("checked"):
+            warnings.append("a refresh rebuilt the sliders or lost the change")
+        click(seen("tune-undo")); settle(300)
+        if use.property("checked"):
+            warnings.append("Undo left the switch on")
+        click(use); settle(200); h.commands = []; click(seen("tune-apply")); settle(300)
+        if not any("tuning set" in c and '"cpu_short":162' in c for c in h.commands):
+            warnings.append("Apply sent " + str(h.commands))
         # search
         box = seen("search"); box.setProperty("text", "refresh rate"); QMetaObject.invokeMethod(box, "accepted"); settle(200)
         if root.property("page") != "display":
@@ -272,10 +306,10 @@ def run(path, status, pages, prefix):
     return warnings, h
 
 
-ALL = ["home", "performance", "power", "display", "sound", "input", "light", "macro", "updates", "diagnostics", "automation", "details"]
+ALL = ["home", "performance", "tuning", "power", "display", "sound", "input", "light", "macro", "updates", "diagnostics", "automation", "details"]
 PAGES = {"app": ALL, "app-busy": ["home", "performance"], "app-v14": ["home", "performance", "power", "input"], "app-v14-problem": ["performance"],
          "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"]}
-READS = ("status", "info", "screen", "updates", "leftovers", "autoclose")       # commands that only look
+READS = ("status", "info", "screen", "updates", "leftovers", "autoclose", "tuning --json", "automation --json", "self --json")       # commands that only look
 
 
 if __name__ == "__main__":

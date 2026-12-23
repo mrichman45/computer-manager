@@ -152,15 +152,16 @@ QQC2.ApplicationWindow {
     readonly property var pages: [
         { key: "home", label: "Home", icon: "go-home-symbolic", show: true, find: "" },
         { key: "performance", label: "Performance", icon: "speedometer", show: true, find: "power mode quiet balanced custom turbo fans full speed cooler boost graphics hybrid discrete rtx overdrive auto close cpu memory power limits" },
+        { key: "tuning", label: "Tuning", icon: "configure", show: isLegion && !!st.driver && st.driver.legion === true, find: "overclock fan curve power limit watts pl1 pl2 tau temperature limit gpu clocks core memory tgp dynamic boost" },
         { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: true, find: "battery health cycles charge limit conservation rapid charging usb charging temperature" },
         { key: "display", label: "Display", icon: "computer-laptop-symbolic", show: true, find: "screen refresh rate hz adaptive vrr g-sync overdrive" },
         { key: "sound", label: "Sound and camera", icon: "audio-volume-high-symbolic", show: sw("camera").available || sw("rtx_audio").available || sw("speaker_tuning").available, find: "webcam hdmi speaker tuning" },
         { key: "input", label: "Input", icon: "input-keyboard-symbolic", show: true, find: "fn lock windows key touchpad keyboard filter double letters lenovo keys caps lock num lock" },
         { key: "light", label: "Lighting", icon: "draw-brush-symbolic", group: "Keyboard", show: sw("keyboard_light").available || kbdLight.available, find: "keyboard rgb color look effect rainbow wave backlight per key" },
         { key: "macro", label: "Macro keys", icon: "media-record-symbolic", show: !!st.macros, find: "macro number pad record" },
-        { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history" },
+        { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history firmware bios laptop control version leftovers orphans cache" },
         { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor hardware test scan checkup fans chart" },
-        { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-session headset services" },
+        { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-power legion-session headset services speed cap fan boost battery saving steam" },
         { key: "details", label: "Device details", icon: "help-about-symbolic", show: true, find: "serial number bios model processor memory kernel version" }
     ]
     readonly property bool slim: width < 900 || folded
@@ -315,6 +316,7 @@ QQC2.ApplicationWindow {
                 visible: app.running
                 HomePage { anchors.fill: parent; visible: app.page === "home" }
                 PerformancePage { anchors.fill: parent; visible: app.page === "performance" }
+                TuningPage { anchors.fill: parent; visible: app.page === "tuning" }
                 PowerPage { anchors.fill: parent; visible: app.page === "power" }
                 DisplayPage { anchors.fill: parent; visible: app.page === "display" }
                 SoundPage { anchors.fill: parent; visible: app.page === "sound" }

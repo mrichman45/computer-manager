@@ -36,6 +36,13 @@
   laptopctl screen [rate HZ | vrr never|always|automatic]   the built-in screen
   laptopctl checkup                                     open Checkup, for the hardware tests
   laptopctl updates | laptopctl update                  list waiting updates | install them in Konsole
+  laptopctl self [update]                               is there a newer Laptop Control | install it in Konsole
+  laptopctl firmware                                    firmware updates fwupd knows of (only looks)
+  laptopctl tuning [on|off]                             Legion: power limits and fan curve in Custom mode, RTX clocks
+  laptopctl tuning LIMIT NUMBER|normal                  one limit (the names are in `laptopctl tuning`)
+  laptopctl tuning curve LEVEL x10 | curve normal       fan levels 1-10 for the ten temperature steps
+  laptopctl tuning clocks CORE MEMORY | clocks off      extra MHz for the RTX
+  laptopctl automation [SCRIPT NAME VALUE]              Legion: settings of legion-system, -power and -session
   laptopctl leftovers | clean cache|orphans|flatpak     what updates left behind | remove it
   laptopctl updated                                     you updated another way: tell the update reminders
   laptopctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
@@ -414,6 +421,86 @@ def autoclose(a, as_json):
                   lambda r: "\n".join(f"{'*' if x['on'] else ' '} {x['key']}" + ("" if x["running"] else " (not running)") for x in r["apps"]) or "No apps are running.")
 
 
+def tune(a, as_json):
+    """The Legion's power limits, fan curve and RTX clocks"""
+    def work():
+        t = ask({"cmd": "tuning"}, timeout=20)
+        if not t.get("ok"):
+            raise ValueError(t.get("error", "the service didn't answer"))
+        if not t.get("available"):
+            raise ValueError("this only works on a Legion with its driver loaded")
+        if not a:
+            return t
+        s = t["settings"]
+        if a[0] == "set" and len(a) == 2:                    # the app sends all of it at once
+            s = json.loads(a[1])
+        elif a in (["on"], ["off"]):
+            s["on"] = a == ["on"]
+        elif a in (["curve", "normal"], ["curve", "off"]):
+            s["curve"] = None
+        elif a[0] == "curve":
+            s["curve"], s["on"] = [int(x) for x in a[1:]], True
+        elif a == ["clocks", "off"]:
+            s["clocks_on"] = False
+        elif a[0] == "clocks" and len(a) == 3:
+            s["clocks"], s["clocks_on"] = {"core": int(a[1]), "mem": int(a[2])}, True
+        elif len(a) == 2 and a[1] == "normal":
+            s["values"].pop(a[0], None)
+        elif len(a) == 2:
+            s["values"][a[0]], s["on"] = int(a[1]), True
+        else:
+            raise ValueError("see laptopctl --help")
+        r = ask({"cmd": "set", "key": "tuning", "value": s}, timeout=30)
+        if not r.get("ok"):
+            raise ValueError(r.get("error", "no reason given"))
+        return ask({"cmd": "tuning"}, timeout=20)
+
+    def words(t):
+        s, c = t["settings"], t["curve"]
+        out = [f"{'Custom mode tuning':<20}{'on' if s['on'] else 'off'}" + ("" if t["custom"] or not s["on"] else " (waits for Custom mode)")]
+        for k, l in t["limits"].items():
+            now = "RTX asleep" if l["waits"] else f"{l['now']} {l['unit']}"
+            out.append(f"  {k:<18}{now}" + (f", set to {s['values'][k]}" if k in s["values"] else "") + (f" - {l['problem']}" if l["problem"] else ""))
+        out.append(f"  {'curve':<18}" + (" ".join(map(str, c["now"] or [])) if c["available"] else "not offered by this version of the Legion driver")
+                   + (f", set to {' '.join(map(str, s['curve']))}" if s["curve"] else "") + (f" - {c['problem']}" if c["problem"] else ""))
+        k = t["clocks"]
+        out.append(f"{'RTX clocks':<20}" + (f"+{s['clocks']['core']} MHz core, +{s['clocks']['mem']} MHz memory" if s["clocks_on"] else "normal")
+                   + (f" - {k['error']}" if k.get("error") else ""))
+        if s["stopped"]:
+            out.append("The laptop stopped unexpectedly while the RTX was overclocked, so that was switched off.")
+        return "\n".join(out + ([f"{'CPU power now':<20}up to {t['cpu_watts']} W"] if t["cpu_watts"] else []))
+    return answer(as_json, work, words)
+
+
+def automate(a, as_json):
+    """The settings of the Legion's scripts"""
+    import automation
+    lib = f"{LIB}/legion"
+
+    def work():
+        if not status().get("laptop", {}).get("legion"):
+            raise ValueError("this only works on a Legion")
+        if len(a) == 3:
+            script, name, word = a
+            row = automation.entry(script, name)
+            if not row:
+                raise ValueError("there's no such setting")
+            value = {"on": True, "yes": True, "off": False, "no": False}.get(word) if row[1] == automation.YES else float(word)
+            if script == "legion-session":
+                automation.write(automation.conf(script), automation.new_text(script, name, value, lib))
+                if session_switch({"laptop": {"legion": True}}, "legion_session")["on"]:
+                    user_systemctl("restart", SESSION_UNIT)
+            else:
+                r = ask({"cmd": "script", "script": script, "name": name, "value": value}, timeout=60)
+                if not r.get("ok"):
+                    raise ValueError(r.get("error", "no reason given"))
+        elif a:
+            raise ValueError("see laptopctl --help")
+        return {"settings": automation.shown(lib)}
+    return answer(as_json, work, lambda r: "\n".join(
+        f"{x['script']:<15}{x['name']:<15}{('on' if x['value'] else 'off') if x['kind'] == automation.YES else str(x['value']) + ' ' + x['kind']:<9}{x['label']}" for x in r["settings"]))
+
+
 def show_info(as_json):
     import info
     def words(r):
@@ -436,6 +523,14 @@ def desktop(a, as_json):
                       f"{', '.join(map(str, r['screen']['rates']))}), adaptive refresh rate: {r['screen']['vrr'] or 'not offered'}")
     if a[0] == "update":
         return answer(as_json, desk.update_terminal, lambda r: "Konsole is updating.")
+    if a == ["self", "update"]:
+        return answer(as_json, desk.self_update, lambda r: "Konsole is updating Laptop Control.")
+    if a[0] == "self":
+        return answer(as_json, desk.self_check, lambda r: (f"Version {r['latest']} is ready (you have {r['installed']}): laptopctl self update\n  " + "\n  ".join(r["changes"]))
+                      if r["available"] else f"{r['installed']} is the newest version.")
+    if a[0] == "firmware":
+        return answer(as_json, lambda: {"firmware": desk.firmware()}, lambda r: "\n".join(f"{f['name']}: {f['old']} -> {f['new']}" for f in r["firmware"])
+                      + "\nInstall with: fwupdmgr update" if r["firmware"] else "No firmware updates.")
     if a[0] == "leftovers":
         return answer(as_json, lambda: {"leftovers": desk.leftovers()}, lambda r: "\n".join(f"{q['ask']} {q['about']}" for q in r["leftovers"]) or "Nothing is left over.")
     if a[0] == "clean":
@@ -673,7 +768,11 @@ def main(argv):
     if a == ["checkup"]:
         import desk
         return answer(as_json, lambda: desk.launch("checkup"), lambda r: "Checkup is opening.")
-    if a[0] in ("screen", "updates", "update", "updated", "leftovers", "clean"):
+    if a[:1] == ["tuning"]:
+        return tune(a[1:], as_json)
+    if a[:1] == ["automation"]:
+        return automate(a[1:], as_json)
+    if a[0] in ("screen", "updates", "update", "updated", "leftovers", "clean", "self", "firmware"):
         return desktop(a, as_json)
     if a == ["transfer"]:
         return transfer()

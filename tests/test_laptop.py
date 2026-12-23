@@ -21,7 +21,7 @@ def script(name):
 
 
 daemon, cli, jobs, light = script("laptopctld"), script("laptopctl"), script("laptop-control-job"), script("legion/keyboard-light")
-import lighting
+import lighting, tuning
 SYS = f"{TMP}/sys"
 LEGION, IDEAPAD = f"{SYS}/bus/platform/devices/PNP0C09:00", f"{SYS}/bus/platform/devices/VPC2004:00"
 GPU = f"{SYS}/bus/pci/devices/0000:01:00.0"
@@ -909,6 +909,143 @@ class Info(LegionBase):
         self.assertFalse([p for p in self.reads if GPU in p and not p.endswith(hw.RTX_SAFE)])
 
 
+class Tuning(LegionBase):
+    """A driver that keeps limits in the firmware's range for the mode, like the 16IRX8H's"""
+    RANGE = {"cpu_longterm_powerlimit": (55, 130), "cpu_shortterm_powerlimit": (55, 188), "gpu_ppab_powerlimit": (0, 25)}
+
+    def setUp(self):
+        super().setUp()
+        self.h = f"{SYS}/class/hwmon/hwmon5"
+        for n, v in dict(cpu_longterm_powerlimit=80, cpu_shortterm_powerlimit=150, gpu_ppab_powerlimit=15, fancurve_speed_unit="level",
+                         fan1_level_rpm_table="1600 2000 2400 2800 3200 3600 4000 4400 4900 5400").items():
+            put(f"{LEGION}/{n}", v)
+        for i in range(1, 11):
+            put(f"{self.h}/pwm1_auto_point{i}_pwm", 0)
+        put(f"{TMP}/boot", "one")
+        self.writes = []
+        old = hw.wr
+        def driver(path, value):
+            self.writes.append((os.path.basename(path), value))
+            if os.path.basename(path) in self.RANGE:
+                low, high = self.RANGE[os.path.basename(path)]
+                value = max(low, min(high, value))
+            old(path, value)
+        hw.wr = driver
+        self.boot, tuning.BOOT_ID = tuning.BOOT_ID, f"{TMP}/boot"
+
+    def tearDown(self):
+        tuning.BOOT_ID = self.boot
+        super().tearDown()
+
+    def limit(self, name):
+        return int(get(f"{LEGION}/{name}"))
+
+    def test_limits_only_in_custom_mode(self):
+        self.assertEqual(self.run_cli("tuning", "cpu_long", "120")[0], 0)
+        self.assertEqual(self.limit("cpu_longterm_powerlimit"), 80); self.assertFalse(self.writes)
+        self.run_cli("mode", "custom"); self.s.tuner.step()
+        self.assertEqual(self.limit("cpu_longterm_powerlimit"), 120)
+        # the firmware's own range wins, and that's said
+        rc, out = self.run_cli("tuning", "cpu_long", "150")
+        self.assertEqual((rc, self.limit("cpu_longterm_powerlimit")), (0, 130)); self.assertIn("the laptop made it 130 W", out)
+        n = len(self.writes); self.s.tuner.step(); self.s.tuner.step(now=time.monotonic() + 100); self.assertEqual(len(self.writes), n)      # and isn't fought
+        # something else changed it: put back at the next look
+        put(f"{LEGION}/cpu_longterm_powerlimit", 80); self.s.tuner.step(now=time.monotonic() + 200)
+        self.assertEqual(self.limit("cpu_longterm_powerlimit"), 130)
+        # one setting back, then all of it: Lenovo's value from before the first change
+        self.run_cli("tuning", "cpu_short", "170"); self.assertEqual(self.limit("cpu_shortterm_powerlimit"), 170)
+        self.run_cli("tuning", "cpu_short", "normal"); self.assertEqual(self.limit("cpu_shortterm_powerlimit"), 150)
+        self.run_cli("tuning", "off"); self.assertEqual(self.limit("cpu_longterm_powerlimit"), 80); self.assertFalse(os.path.exists(tuning.BEFORE))
+
+    def test_nonsense_is_refused(self):
+        for a in (("cpu_long", "400"), ("cpu_long", "5"), ("nothing", "5"), ("curve", "1", "1"), ("curve", *"5432111111"), ("curve", *"1111111111"),
+                  ("clocks", "900", "0"), ("clocks", "-50", "0"), ("set", "[]"), ("set", '{"values": {"cpu_long": true}}')):
+            self.assertEqual(self.run_cli("tuning", *a)[0], 1, a)
+        self.run_cli("tuning", "cpu_short", "100"); self.assertEqual(self.run_cli("tuning", "cpu_long", "120")[0], 1)       # long above short
+        self.assertFalse(self.writes)
+
+    def test_fan_curve(self):
+        self.run_cli("mode", "custom")
+        want = ["1", "1", "2", "3", "4", "5", "6", "7", "9", "10"]
+        self.assertEqual(self.run_cli("tuning", "curve", *want)[0], 0)
+        self.assertEqual(self.s.tuner.curve_now(), list(map(int, want)))
+        self.run_cli("tuning", "curve", "normal"); self.assertEqual(self.s.tuner.curve_now(), list(range(1, 11)))
+        put(f"{LEGION}/fancurve_speed_unit", "percent")          # an older driver would write percentages: never
+        n = len(self.writes); out = self.run_cli("tuning", "curve", *want)[1]
+        self.assertEqual(len(self.writes), n); self.assertIn("not offered", out)
+
+    def test_the_rtx_is_left_asleep(self):
+        self.run_cli("mode", "custom"); self.run_cli("tuning", "gpu_boost", "25"); self.run_cli("tuning", "clocks", "100", "400")
+        for _ in range(9):
+            self.s.tuner.step()
+        self.assertNotIn("gpu_ppab_powerlimit", [w[0] for w in self.writes]); self.assertNotIn(tuning.GPU_UNIT, get(f"{TMP}/systemctl.log") if os.path.exists(f"{TMP}/systemctl.log") else "")
+        self.assertIn("RTX asleep", self.run_cli("tuning")[1])
+        put(f"{GPU}/power/runtime_status", "active")
+        for _ in range(9):
+            self.s.tuner.step()
+        self.assertEqual(self.limit("gpu_ppab_powerlimit"), 25)
+        self.assertEqual(get(f"{TMP}/systemctl.log").count(tuning.GPU_UNIT), 1)                    # once per time it's awake
+        # switched off while asleep: the card is told when it's awake again
+        put(f"{GPU}/power/runtime_status", "suspended"); self.s.tuner.step(); self.run_cli("tuning", "clocks", "off")
+        self.assertTrue(self.s.tuner.busy()); put(f"{GPU}/power/runtime_status", "active")
+        for _ in range(9):
+            self.s.tuner.step()
+        self.assertEqual(get(f"{TMP}/systemctl.log").count(tuning.GPU_UNIT), 2); self.assertFalse(os.path.exists(tuning.GPU_MARK))
+
+    def test_a_crash_ends_the_overclock(self):
+        put(f"{GPU}/power/runtime_status", "active"); self.run_cli("tuning", "clocks", "150", "0")
+        self.assertTrue(os.path.exists(tuning.GPU_MARK))
+        self.assertTrue(tuning.Tuner(self.s.hw, print).set["clocks_on"])                             # the service restarted, the laptop didn't
+        put(f"{TMP}/boot", "two")
+        t = tuning.Tuner(self.s.hw, lambda *a: None)
+        self.assertEqual((t.set["clocks_on"], t.set["stopped"]), (False, True)); self.assertFalse(os.path.exists(tuning.GPU_MARK))
+        t.change(dict(t.set, clocks_on=True)); self.assertFalse(t.set["stopped"])
+        t.stop(); put(f"{TMP}/boot", "three")                                                        # a normal shutdown
+        self.assertTrue(tuning.Tuner(self.s.hw, print).set["clocks_on"])
+
+    def test_the_card_tool(self):
+        tool = script("legion/gpu-tuning")
+        calls, offs = [], {0: 0, 2: 0}
+        class Lib:
+            nvmlInit_v2 = nvmlShutdown = staticmethod(lambda: calls.append("lib") or 0)
+            nvmlDeviceGetHandleByIndex_v2 = staticmethod(lambda i, d: 0)
+            @staticmethod
+            def nvmlDeviceGetClockOffsets(dev, o):
+                o = o._obj
+                if o.version != 0x1000018: return 3
+                o.offset, o.low, o.high = offs[o.type], -1000, 120
+                return 0
+            @staticmethod
+            def nvmlDeviceSetClockOffsets(dev, o):
+                offs[o._obj.type] = o._obj.offset
+                return 0
+        put(f"{TMP}/state/tuning.json", json.dumps(dict(clocks_on=True, clocks=dict(core=150, mem=100))))
+        with contextlib.redirect_stdout(io.StringIO()):
+            tool.main(Lib()); self.assertFalse(calls)                                                # asleep: the library isn't even opened
+            put(f"{GPU}/power/runtime_status", "active"); tool.main(Lib())
+            self.assertEqual(offs, {0: 120, 2: 100})                                                   # the driver's own maximum
+            self.assertEqual(json.loads(get(tuning.GPU_RESULT))["core"], {"now": 120, "high": 120})
+            put(f"{TMP}/state/tuning.json", json.dumps(dict(clocks_on=False, clocks=dict(core=150, mem=100)))); tool.main(Lib())
+            self.assertEqual(offs, {0: 0, 2: 0})
+
+    def test_script_settings(self):
+        import automation
+        conf = f"{TMP}/root/etc/laptop-control/legion-system.conf"
+        put(conf, "# mine\nRED_PL1=110   # quieter\nSETTLE=2")
+        self.assertIn("110 W", self.run_cli("automation")[1])
+        self.assertEqual(self.run_cli("automation", "legion-system", "RED_PL1", "140")[0], 0)
+        self.assertEqual(get(conf), "# mine\nSETTLE=2\nRED_PL1=140")
+        self.assertEqual(self.run_cli("automation", "legion-system", "QUIET_CAP", "2.5")[0], 0); self.assertIn("QUIET_CAP=2500000", get(conf))
+        self.assertEqual(self.run_cli("automation", "legion-system", "PERF_BOOST", "off")[0], 0); self.assertIn("PERF_BOOST=no", get(conf))
+        for a in (("legion-system", "BOOST_ON", "70"), ("legion-system", "RED_PL1", "20"), ("legion-system", "RED_PL1", "500"), ("legion-system", "SETTLE", "1"),
+                  ("legion-system", "PERF_BOOST", "$(x)"), ("legion-power", "USB_RPM", "5"), ("other", "X", "1")):
+            before = get(conf); self.assertEqual(self.run_cli("automation", *a)[0], 1, a); self.assertEqual(get(conf), before)
+        self.assertEqual(self.run_cli("automation", "legion-session", "UPDATE_DAYS", "14")[0], 0)
+        self.assertIn("UPDATE_DAYS=14", get(f"{TMP}/home/.config/laptop-control/legion-session.conf"))
+        names = {(s, r[0]) for s, rows in automation.TABLE.items() for r in rows}                # every setting really exists in its script
+        self.assertEqual(names, {(x["script"], x["name"]) for x in automation.shown(f"{APP}/legion")})
+
+
 class Desk(LegionBase):
     def setUp(self):
         super().setUp()
@@ -1019,6 +1156,26 @@ class Desk(LegionBase):
         finally:
             desk.CACHE, desk.MODULES, desk.shutil.which = old[:3]
             os.environ.pop("XDG_CONFIG_HOME") if old[3] is None else os.environ.update(XDG_CONFIG_HOME=old[3])
+
+    def test_own_updates_firmware_and_pacnew(self):
+        old = desk.SOURCE, desk.VERSION_FILE, desk.ETC, desk.shutil.which
+        desk.SOURCE, desk.VERSION_FILE, desk.ETC, desk.shutil.which = f"{TMP}/src", f"{TMP}/VERSION", f"{TMP}/etc", lambda t: t
+        try:
+            self.assertEqual(self.run_cli("self")[0], 1)                                             # no copy of the repository there
+            os.makedirs(f"{TMP}/src/.git", exist_ok=True); put(f"{TMP}/VERSION", "0.9.3")
+            self.replies["git"] = (0, "pkgver=0.10.0\n", ""); self.assertIn("0.10.0 is ready", self.run_cli("self")[1])
+            put(f"{TMP}/VERSION", "0.10.0"); self.assertIn("newest", self.run_cli("self")[1])
+            self.replies["git"] = (128, "", "fatal: could not read Username"); self.assertEqual(self.run_cli("self")[0], 1)
+            self.run_cli("self", "update"); self.assertIn("git pull --ff-only && makepkg -si", " ".join(self.ran[-1]))
+            self.replies["fwupdmgr"] = (0, json.dumps({"Devices": [{"Name": "SSD", "Version": "1", "Releases": [{"Version": "2"}]}, {"Name": "x"}]}), "")
+            self.assertIn("SSD: 1 -> 2", self.run_cli("firmware")[1])
+            self.replies["fwupdmgr"] = (2, "", "No updates"); self.assertIn("No firmware updates", self.run_cli("firmware")[1])
+            self.assertFalse([c for c in self.ran if c[0] == "fwupdmgr" and c[1] not in ("refresh", "get-updates")])
+            put(f"{TMP}/etc/pacman.d/mirrorlist.pacnew", "x")
+            q = [q for q in desk.leftovers() if q["key"] == "pacnew"][0]
+            self.assertEqual((q["yes"], q["names"]), ("", [f"{TMP}/etc/pacman.d/mirrorlist.pacnew"]))
+        finally:
+            desk.SOURCE, desk.VERSION_FILE, desk.ETC, desk.shutil.which = old
 
     UNITS = ("app-org.mozilla.firefox@1f2e.service loaded active running x\napp-discord-4242.scope loaded active running x\napp-discord@autostart.service loaded active running x\n"
              "app-steam@ab.service loaded active running x\napp-org.kde.kdeconnect.daemon@autostart.service loaded active running x\napp-my\\\\x2dapp-77.scope loaded active running x\n")
