@@ -60,6 +60,7 @@ class Power:
         self.last = self.last_charger = self.tuned = None
         self.boost, self.power_before, self.looks, self.tries = False, None, 0, 0
         self.asleep = hardware.time_asleep()
+        self.kde_waits = False
 
     # ---------- switch and settings ----------
 
@@ -177,8 +178,9 @@ class Power:
         if not self.yes("SYNC_PROFILE") or not os.path.exists(hardware.PPCTL):
             return
         want = {"quiet": "power-saver", "low-power": "power-saver", "balanced": "balanced"}.get(mode, "performance" if self.charger() else "balanced")
-        now = self.run(hardware.PPCTL, "get").stdout.strip()
-        if now != want and self.run(hardware.PPCTL, "set", want).returncode == 0:
+        now = self.run(hardware.PPCTL, "get", timeout=2).stdout.strip()
+        self.kde_waits = not now                         # right after a start it isn't there yet: again at the next look
+        if now and now != want and self.run(hardware.PPCTL, "set", want).returncode == 0:
             self.log(f"KDE's power profile: {want} (was {now})")
 
     def dynamic_boost(self):
@@ -295,7 +297,7 @@ class Power:
         self.check_power(mode, charger)
         self.check_heat(mode)
         self.check_hdmi()
-        if (mode, charger) != (self.last, self.last_charger) or self.looks >= RECHECK or self.tries:
+        if (mode, charger) != (self.last, self.last_charger) or self.looks >= RECHECK or self.tries or self.kde_waits:
             if mode != self.last:
                 self.log("power mode:", mode)
             if self.apply(mode):

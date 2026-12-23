@@ -964,10 +964,15 @@ class Tuning(LegionBase):
 
     def test_fan_curve(self):
         self.run_cli("mode", "custom")
+        for i, v in enumerate((1, 2, 3, 4, 5, 6, 7, 8, 8, 8), 1):
+            put(f"{self.h}/pwm1_auto_point{i}_pwm", v * 255 // 10)
+        own = [1, 2, 3, 4, 5, 6, 7, 8, 8, 8]
+        self.assertEqual(self.s.tuner.status()["curve"]["normal"], own)
         want = ["1", "1", "2", "3", "4", "5", "6", "7", "9", "10"]
         self.assertEqual(self.run_cli("tuning", "curve", *want)[0], 0)
         self.assertEqual(self.s.tuner.curve_now(), list(map(int, want)))
-        self.run_cli("tuning", "curve", "normal"); self.assertEqual(self.s.tuner.curve_now(), list(range(1, 11)))
+        self.assertEqual(self.s.tuner.status()["curve"]["normal"], own)
+        self.run_cli("tuning", "curve", "normal"); self.assertEqual(self.s.tuner.curve_now(), own)
         put(f"{LEGION}/fancurve_speed_unit", "percent")          # an older driver would write percentages: never
         n = len(self.writes); out = self.run_cli("tuning", "curve", *want)[1]
         self.assertEqual(len(self.writes), n); self.assertIn("not offered", out)
@@ -1148,6 +1153,10 @@ class PowerModes(LegionBase):
             self.assertIn("set performance", get(log)); self.assertIn("--no-block start nvidia-powerd.service", get(f"{TMP}/systemctl.log"))
             put(f"{SYS}/class/power_supply/ACAD/online", 0); put(f"{TMP}/active-nvidia-powerd.service", "active"); self.s.power.step()
             self.assertIn("--no-block stop nvidia-powerd.service", get(f"{TMP}/systemctl.log"))
+            put(f"{TMP}/ppctl", f'#!/bin/sh\nexit 1'); os.chmod(f"{TMP}/ppctl", 0o755); put(f"{SYS}/firmware/acpi/platform_profile", "quiet"); self.s.power.step()
+            self.assertTrue(self.s.power.kde_waits)                                                     # not there yet: asked again at the next look
+            put(f"{TMP}/ppctl", f'#!/bin/sh\necho "$@" >> {log}\n[ "$1" = get ] && echo balanced; true'); os.chmod(f"{TMP}/ppctl", 0o755); self.s.power.step()
+            self.assertFalse(self.s.power.kde_waits); self.assertIn("set power-saver", get(log))
             self.assertEqual(outside, [(power.HDMI_TOOL,)])                                             # once, not again and again
         finally:
             hw.PPCTL = old; os.unlink(f"{TMP}/active-nvidia-powerd.service")

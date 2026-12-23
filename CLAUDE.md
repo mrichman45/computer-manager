@@ -96,9 +96,9 @@ MSI GF75 (0.8.0): nothing yet, only a simulated msi-ec. Which side Fn is on from
 the names of its fans and battery are unknown.
 
 0.11.0 on the Legion (2026-12-23): the upgrade, both services, switches and settings kept, login screen, keyboard lights and Fn+Q work. Start took 20 s
-(most likely powerprofilesctl, which was asked before the login screen could start) and was then taken for a sleep: fixed in 0.11.1. Open: headset, after sleep.
-Seen in Quiet: driver counts the curve in levels (1 2 3 4 5 6 7 8 8 8), all eight limits exist: long 70 W, short 119 W, both 55 W, tau 56 s, 97 °C;
-the processor itself had 140 W.
+(most likely powerprofilesctl, which was asked before the login screen could start) and was then taken for a sleep: fixed in 0.11.1 (ready in under 1 s; power-profiles-daemon answers about 15 s later). Open: headset, after sleep.
+Lenovo's Custom mode: long 70 W, short 119 W, both 55 W, tau 56 s, CPU 97 °C, RTX 80 + 15 W and 87 °C, curve in levels 1 2 3 4 5 6 7 8 8 8. In Custom the
+processor's own limit (powercap) follows cpu_long. The driver shows these same numbers in Quiet, where they aren't in use (the processor had 140 W).
 
 0.10.0: nothing on the real Legion yet: which limits exist and their real ranges, whether the curve keeps its temperature steps on the new board,
 whether clocks survive the RTX's sleep, NVML's memory offset scale.

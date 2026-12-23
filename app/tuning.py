@@ -182,10 +182,15 @@ class Tuner:
         files = self.curve_files()
         rpm = self.hw.file("legion", "fan1_level_rpm_table")
         speeds = [int(x) for x in (rd_safe(rpm) or "").replace(",", " ").split() if x.isdigit()] if rpm else []
-        out["curve"] = {"available": bool(files), "now": self.curve_now() if files else None, "normal": list(NORMAL_CURVE), "low": list(LEVEL_MIN),
+        out["curve"] = {"available": bool(files), "now": self.curve_now() if files else None, "normal": self.normal_curve(before), "low": list(LEVEL_MIN),
                         "rpm": speeds if len(speeds) == POINTS else [], "problem": self.failed.get("curve", "")}
         out["clocks"] = {"high": CLOCKS, **load_json(GPU_RESULT)}
         return out
+
+    def normal_curve(self, before):
+        """The laptop's own: from before the first change, or what it has now. (The 16IRX8H's is 1 2 3 4 5 6 7 8 8 8.)"""
+        now = before.get("curve") or (None if self.set["on"] and self.set["curve"] else self.curve_now())
+        return now if now and all(now) and all(x >= low for x, low in zip(now, LEVEL_MIN)) else list(NORMAL_CURVE)
 
     def cpu_watts(self):
         """The processor's long limit as the processor itself has it"""
