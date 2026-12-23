@@ -73,7 +73,7 @@ QQC2.ApplicationWindow {
         { key: "quiet", label: "Quiet", dot: "#1e88e5", tip: "Blue light. Lowest noise and speed." },
         { key: "balanced", label: "Balanced", dot: "#ffffff", tip: "White light. For everyday use." },
         { key: "performance", label: "Performance", dot: "#e53935", tip: "Red light. Full speed." },
-        { key: "custom", label: "Custom", dot: "#8e24aa", tip: "Purple light. Full speed, with the fans' higher speed limit." },
+        { key: "custom", label: "Custom", dot: "#8e24aa", tip: "Purple light. Uses your own limits from the Tuning page." },
         { key: "turbo", label: "Turbo", dot: "#fb8c00", tip: "" }
     ]
     function modeTip(m) {

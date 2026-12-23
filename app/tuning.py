@@ -30,6 +30,7 @@ LIMITS = {
 }
 CLOCKS = {"core": 300, "mem": 1500}                      # MHz on top of normal; the NVIDIA driver has its own limit too
 POINTS = 10
+IGNORES_CURVE = ("KWCN",)                                # BIOS of the 16IRX8H: takes a curve without an error and keeps its own (2026-12-23)
 LEVEL_MIN = (1, 1, 1, 1, 1, 1, 1, 3, 6, 8)               # the hottest steps can't be made quiet
 NORMAL_CURVE = tuple(range(1, 11))                       # Lenovo's: step 1 = level 1 ... step 10 = level 10
 EMPTY = {"on": False, "values": {}, "curve": None, "clocks": {"core": 0, "mem": 0}, "clocks_on": False, "stopped": False}
@@ -138,12 +139,22 @@ class Tuner:
     def curve_files(self):
         """The ten files, if this driver counts in levels. Older versions wrote percentages here, which this fan controller
         misreads: the fans then run near the top all the time."""
+        if (rd_safe(f"{SYS}/class/dmi/id/bios_version") or "").startswith(IGNORES_CURVE):
+            return []
         unit = self.hw.file("legion", "fancurve_speed_unit")
         h = self.hwmon()
         if not unit or not h or rd_safe(unit) != "level":
             return []
         files = [f"{h}/pwm1_auto_point{i}_pwm" for i in range(1, POINTS + 1)]
         return files if all(map(os.path.exists, files)) else []
+
+    def no_curve(self):
+        """Why there's no curve to set, or \"\""""
+        if self.curve_files():
+            return ""
+        if (rd_safe(f"{SYS}/class/dmi/id/bios_version") or "").startswith(IGNORES_CURVE):
+            return "this laptop's fan controller ignores a curve of your own"
+        return "this version of the Legion driver can't set a curve for this fan controller"
 
     def curve_now(self):
         try:
@@ -182,7 +193,7 @@ class Tuner:
         files = self.curve_files()
         rpm = self.hw.file("legion", "fan1_level_rpm_table")
         speeds = [int(x) for x in (rd_safe(rpm) or "").replace(",", " ").split() if x.isdigit()] if rpm else []
-        out["curve"] = {"available": bool(files), "now": self.curve_now() if files else None, "normal": self.normal_curve(before), "low": list(LEVEL_MIN),
+        out["curve"] = {"available": bool(files), "why": self.no_curve(), "now": self.curve_now() if files else None, "normal": self.normal_curve(before), "low": list(LEVEL_MIN),
                         "rpm": speeds if len(speeds) == POINTS else [], "problem": self.failed.get("curve", "")}
         out["clocks"] = {"high": CLOCKS, **load_json(GPU_RESULT)}
         return out
@@ -223,7 +234,7 @@ class Tuner:
     def write_curve(self, curve):
         files = self.curve_files()
         if not files:
-            self.failed["curve"] = "this version of the Legion driver can't set a curve for this fan controller"
+            self.failed["curve"] = self.no_curve()
             return
         before = load_json(BEFORE)
         if "curve" not in before:
@@ -283,7 +294,7 @@ class Tuner:
         for key in self.order():
             if key not in self.done and (awake or not LIMITS[key][4]):
                 self.write(key, self.set["values"][key])
-        if self.set["curve"] and "curve" not in self.done:
+        if self.set["curve"] and "curve" not in self.done and self.curve_files():
             self.write_curve(self.set["curve"])
 
     def forget(self):
@@ -316,6 +327,10 @@ class Tuner:
         if not self.usable():
             raise Refused("this only works on a Legion with its driver loaded")
         new, old = check(new), self.set
+        if new["curve"] and self.no_curve():
+            if new["curve"] != old["curve"]:
+                raise Refused(self.no_curve())
+            new["curve"] = None                          # saved by an older version
         if new["clocks_on"]:
             new["stopped"] = False
         gone = [k for k in old["values"] if k not in new["values"]] + (["curve"] if old["curve"] and not new["curve"] else [])

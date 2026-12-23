@@ -21,7 +21,7 @@ TABLE = {
         ("QUIET_CAP", GHZ, "Quiet: CPU speed limit", "Turbo is off in this mode too.", 0.8, 5.4),
         ("BALANCED_CAP", GHZ, "Balanced: CPU speed limit", "", 0.8, 5.4),
         ("RED_PL1", "W", "Performance: CPU power", "Kept at least this high on the charger, because the laptop's own value is low. 0 leaves it alone.", 0, 157),
-        ("PERF_BOOST", YES, "Performance: faster fans while hot", "", None, None),
+        ("PERF_BOOST", YES, "Performance and Custom: faster fans while hot", "Quiet while cool, about 5600 rpm while hot.", None, None),
         ("BOOST_ON", "°C", "Faster fans from", "CPU or graphics card.", 60, 95),
         ("BOOST_OFF", "°C", "Back to normal at", "Both have to be this cool again.", 50, 90),
         ("PERF_FULLSPEED", YES, "Performance: fans always at full speed", "Loud.", None, None),

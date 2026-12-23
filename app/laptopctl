@@ -467,8 +467,8 @@ def tune(a, as_json):
         for k, l in t["limits"].items():
             now = "RTX asleep" if l["waits"] else f"{l['now']} {l['unit']}"
             out.append(f"  {k:<18}{now}" + (f", set to {s['values'][k]}" if k in s["values"] else "") + (f" - {l['problem']}" if l["problem"] else ""))
-        out.append(f"  {'curve':<18}" + (" ".join(map(str, c["now"] or [])) if c["available"] else "not offered by this version of the Legion driver")
-                   + (f", set to {' '.join(map(str, s['curve']))}" if s["curve"] else "") + (f" - {c['problem']}" if c["problem"] else ""))
+        out.append(f"  {'curve':<18}" + (" ".join(map(str, c["now"] or [])) if c["available"] else "not offered: " + c["why"])
+                   + (f", set to {' '.join(map(str, s['curve']))}" if s["curve"] and c["available"] else "") + (f" - {c['problem']}" if c["problem"] and c["available"] else ""))
         k = t["clocks"]
         out.append(f"{'RTX clocks':<20}" + (f"+{s['clocks']['core']} MHz core, +{s['clocks']['mem']} MHz memory" if s["clocks_on"] else "normal")
                    + (f" - {k['error']}" if k.get("error") else ""))

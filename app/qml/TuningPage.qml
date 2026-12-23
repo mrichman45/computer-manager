@@ -138,7 +138,7 @@ Sheet {
         id: fans
         readonly property var levels: page.s.curve || page.now.curve.normal || []
         title: "Fan curve"
-        note: !page.now.curve.available ? "This version of the Legion driver can't set a curve for this laptop's fans. A newer lenovolegionlinux-dkms-git may."
+        note: !page.now.curve.available ? "Not possible: " + (page.now.curve.why || "") + ". In Custom the fans stay quiet while the laptop is cool and speed up when it's hot; set both temperatures on the Automation page."
               : page.now.curve.problem ? "The laptop: " + page.now.curve.problem + "."
               : "How fast both fans run at each of ten temperature steps, from cool to hot. The laptop decides which temperature belongs to each step. The hottest steps can't be made quiet."
         corner: Toggle {

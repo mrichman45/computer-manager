@@ -102,8 +102,10 @@ the names of its fans and battery are unknown.
 Lenovo's Custom mode: long 70 W, short 119 W, both 55 W, tau 56 s, CPU 97 °C, RTX 80 + 15 W and 87 °C, curve in levels 1 2 3 4 5 6 7 8 8 8. In Custom the
 processor's own limit (powercap) follows cpu_long. The driver shows these same numbers in Quiet, where they aren't in use (the processor had 140 W).
 
-0.10.0: nothing on the real Legion yet: which limits exist and their real ranges, whether the curve keeps its temperature steps on the new board,
-whether clocks survive the RTX's sleep, NVML's memory offset scale.
+0.11.3 on the Legion (2026-12-23): Custom stays, cpu_long 100 W reaches the processor and goes back to 70. `fan_unlock` = extreme cooling: 5600 rpm at 52 °C in
+Custom with it, 1800 at 60 °C without, so since 0.11.4 only while hot. A curve isn't kept (`IGNORES_CURVE`). One doubt: the driver sends the table once per
+point, each time from what the controller reports, so a whole curve may never have arrived; only a changed driver could tell.
+Open from 0.10.0: the real ranges of the limits, the RTX's limits, whether clocks survive the RTX's sleep, NVML's memory offset scale.
 
 0.9.0: on the V14 `status`, `info` and `screen` work, and Performance gives 26 W (2026-12-23). Not yet: the window there, 0.9.1's reminders, and on the
 Legion everything, above all macro-keys (does the c988 accept the new codes, do they come back, does recording get the right codes on Wayland),

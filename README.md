@@ -18,7 +18,7 @@ there is one, and the kernel's `ideapad_acpi`. It never wakes the RTX just to re
 | USB charging while off | `VPC2004:00/usb_charging` |
 | Graphics mode, hybrid or RTX only (after a restart) | `PNP0C09:00/gsync` |
 
-On the Legion it also has power limits, a fan curve and RTX clocks of your own (Tuning).
+On the Legion it also has power limits and RTX clocks of your own (Tuning).
 
 **On the V14 G5 IRL**, which has no Legion driver or RTX, the power mode comes from the kernel's `platform_profile`, and
 only the settings its drivers offer are shown. Changing the mode also sets KDE's power profile to match (on the Legion,
@@ -97,7 +97,7 @@ System update, Diagnostics, Automation and Device details. Search finds a settin
 | Macro keys | Legion: recorded key presses on the number pad's 0 to 9 |
 | System update | waiting updates (`checkupdates`), history, and an Install button that runs the updater you have in Konsole: Cachy-Update or Arch-Update, else paru, yay, pikaur or pacman. None is required. Updating here also settles the reminders of Cachy-Update, KDE's update icon and the weekly reminder (`laptopctl updated` does that by hand). Then it asks about what's left over: old package files, packages nothing needs, unused Flatpak parts, a restart (`laptopctl leftovers`, `laptopctl clean ...`) |
 | Laptop Control's own version | on the System update page: looks at GitHub and installs with `makepkg -si`; firmware updates from fwupd are listed there too |
-| Tuning | Legion, in Custom mode: CPU and RTX power limits, temperature limits and a fan curve. RTX clocks in every mode; a crash switches them off |
+| Tuning | Legion, in Custom mode: CPU and RTX power limits, temperature limits, and a fan curve where the fan controller takes one (the 16IRX8H ignores it). RTX clocks in every mode; a crash switches them off |
 | Automation | Legion: what each power mode does, battery saving, headsets, Steam and reminders |
 | Diagnostics | temperatures, fans and load over the last five minutes; opens Checkup for hardware tests |
 

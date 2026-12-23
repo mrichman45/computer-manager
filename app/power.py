@@ -7,7 +7,9 @@ It was the owner's own script legion-system (with legion-power) until 0.11.0; te
        balanced     turbo on,  BALANCED_CAP, the firmware's fan curve
        performance  turbo on,  full speed,   the firmware's fan curve, the higher fan limit while hot (BOOST_ON/BOOST_OFF);
                     on the charger the CPU's long-term power is held at RED_PL1 or more
-       custom       turbo on,  full speed,   fans unlocked; limits and curve come from tuning.py
+       custom       turbo on,  full speed,   fans as in performance; the limits come from tuning.py
+     fan_unlock isn't just a higher limit: it's the firmware's extreme cooling, 5600 rpm even at 52 °C (measured 2026-12-23).
+     The old script had it on all the time in custom; without it that mode runs at 1800 rpm when cool.
   3. tells power-profiles-daemon the same mode. Fn+Q changes platform_profile in the firmware and the daemon doesn't watch
      that; it owns the CPU's energy preference (EPP), so that's never written here
   4. runs nvidia-powerd only on the charger: on battery it would hold the RTX awake
@@ -227,9 +229,8 @@ class Power:
 
     def check_heat(self, mode):
         d = self.hw.legion()
-        if not self.yes("PERF_BOOST") or self.yes("PERF_FULLSPEED") or not self.yes("FAN_CONTROL") or not d:
-            return
-        if mode != "performance":
+        if not self.yes("PERF_BOOST") or not self.yes("FAN_CONTROL") or not d or mode not in ("performance", "custom") \
+                or mode == "performance" and self.yes("PERF_FULLSPEED"):
             self.boost = False
             return
         t = self.hottest()
@@ -268,10 +269,10 @@ class Power:
         elif mode == "balanced":
             cap = self.num("BALANCED_CAP")
             self.fans(0, 0)
-        elif mode == "performance":
-            self.fans(1, 1) if self.yes("PERF_FULLSPEED") else self.fans(int(self.boost), 0)
+        elif mode == "performance" and self.yes("PERF_FULLSPEED"):
+            self.fans(1, 1)
         else:
-            self.fans(1, 0)
+            self.fans(int(self.boost), 0)
         if not quick:
             if mode in ("quiet", "low-power", "balanced", "performance"):
                 self.kde_profile(mode)

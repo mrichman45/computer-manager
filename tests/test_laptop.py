@@ -919,6 +919,7 @@ class Tuning(LegionBase):
             put(f"{LEGION}/{n}", v)
         for i in range(1, 11):
             put(f"{self.h}/pwm1_auto_point{i}_pwm", 0)
+        put(f"{SYS}/class/dmi/id/bios_version", "XXCN01WW")                  # one whose controller takes a curve
         put(f"{TMP}/boot", "one")
         self.writes = []
         old = hw.wr
@@ -974,8 +975,15 @@ class Tuning(LegionBase):
         self.assertEqual(self.s.tuner.status()["curve"]["normal"], own)
         self.run_cli("tuning", "curve", "normal"); self.assertEqual(self.s.tuner.curve_now(), own)
         put(f"{LEGION}/fancurve_speed_unit", "percent")          # an older driver would write percentages: never
-        n = len(self.writes); out = self.run_cli("tuning", "curve", *want)[1]
-        self.assertEqual(len(self.writes), n); self.assertIn("not offered", out)
+        n = len(self.writes); rc, out = self.run_cli("tuning", "curve", *want)
+        self.assertEqual((rc, len(self.writes)), (1, n)); self.assertIn("this version of the Legion driver", out)
+
+    def test_no_curve_on_the_16irx8h(self):
+        put(f"{SYS}/class/dmi/id/bios_version", "KWCN54WW"); self.run_cli("mode", "custom")
+        rc, out = self.run_cli("tuning", "curve", *"1123456888"); self.assertEqual(rc, 1); self.assertIn("ignores", out)
+        self.s.tuner.set["curve"] = [1, 1, 2, 3, 4, 5, 6, 8, 8, 8]                                     # saved by 0.11.3
+        self.assertEqual(self.run_cli("tuning", "cpu_long", "100")[0], 0); self.assertIsNone(self.s.tuner.set["curve"])
+        self.assertEqual([w[0] for w in self.writes if "pwm" in w[0]], []); self.assertIn("not offered", self.run_cli("tuning")[1])
 
     def test_the_rtx_is_left_asleep(self):
         self.run_cli("mode", "custom"); self.run_cli("tuning", "gpu_boost", "25"); self.run_cli("tuning", "clocks", "100", "400")
@@ -1095,7 +1103,10 @@ class PowerModes(LegionBase):
                     r = subprocess.run(["sh", f"{TMP}/bin/legion-system"], env=dict(os.environ, SYS_ROOT=f"{TMP}/copy", ONCE="1", LAPTOP_CONTROL_DMI=f"{TMP}/legion"), capture_output=True, text=True, timeout=20)
                     self.assertIn("started", r.stdout, r.stderr)
                     put(automation.CONF, conf); self.s.power.start()
-                    self.assertEqual(self.tree(f"{TMP}"), self.tree(f"{TMP}/copy"), (conf, mode, charger)); n += 1
+                    was = self.tree(f"{TMP}/copy")
+                    if mode == "custom" and "FAN_CONTROL=no" not in conf:                                # on purpose: the script ran the fans hard here
+                        self.assertEqual(was[os.path.relpath(f"{LEGION}/fan_unlock", TMP)], "1"); was[os.path.relpath(f"{LEGION}/fan_unlock", TMP)] = "0"
+                    self.assertEqual(self.tree(f"{TMP}"), was, (conf, mode, charger)); n += 1
         self.assertEqual(n, 40)
 
     def test_through_a_day(self):
@@ -1107,7 +1118,11 @@ class PowerModes(LegionBase):
         h = f"{SYS}/class/hwmon/hwmon5/temp1_input"
         for t, unlock in ((79000, "0"), (80000, "1"), (76000, "1"), (75000, "0")):
             put(h, t); p.step(); self.assertEqual((t, get(f"{LEGION}/fan_unlock")), (t, unlock))
-        mode("balanced"); self.assertEqual(get(rapl), "80000000"); self.assertEqual(get(f"{self.cpu}/cpu0/cpufreq/scaling_max_freq"), "3800000")
+        mode("custom")                               # the same there
+        for t, unlock in ((60000, "0"), (85000, "1"), (76000, "1"), (74000, "0")):
+            put(h, t); p.step(); self.assertEqual((t, get(f"{LEGION}/fan_unlock")), (t, unlock))
+        put(h, 85000); p.step(); mode("quiet"); self.assertEqual((get(f"{LEGION}/fan_unlock"), p.boost), ("0", False)); put(h, 51000)
+        mode("performance"); mode("balanced"); self.assertEqual(get(rapl), "80000000"); self.assertEqual(get(f"{self.cpu}/cpu0/cpufreq/scaling_max_freq"), "3800000")
         mode("performance"); put(f"{SYS}/class/power_supply/ACAD/online", 0); p.step()                  # unplugged
         self.assertEqual((get(rapl), get(f"{SYS}/bus/pci/devices/0000:00:14.0/power/control"), get(f"{SYS}/bus/pci/devices/0000:01:00.0/power/control")), ("80000000", "auto", "on"))
         self.run_cli("automation", "TUNABLES", "off"); self.assertEqual(get(f"{SYS}/bus/pci/devices/0000:00:14.0/power/control"), "on")   # switched off: undone
