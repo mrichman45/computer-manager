@@ -974,8 +974,18 @@ class Desk(LegionBase):
             # it installs with Cachy-Update if it's there, and always reports back
             self.run_cli("update"); self.assertIn("cachy-update; laptopctl updated $?", " ".join(self.ran[-1]))
             self.assertIn("--property=ExecStopPost=laptopctl updated 1", self.ran[-1])
-            have.remove("cachy-update"); n = len(self.ran); self.assertEqual(self.run_cli("update")[0], 1); self.assertEqual(len(self.ran), n)
-            self.assertIsNone(desk.known())
+            # no updater is required: it takes what's there, down to pacman
+            self.assertEqual(desk.updaters(), ["Cachy-Update", "paru", "Discover", "pacman"])
+            have.remove("cachy-update"); have.add("arch-update"); self.assertEqual(desk.update_command(), ("Arch-Update", "arch-update"))
+            have.remove("arch-update"); self.assertIsNone(desk.known()); self.assertEqual(desk.update_command(), ("paru", "paru -Syu"))
+            have.add("octopi-notifier"); out = self.run_cli("updated", "0")[1]
+            self.assertIn("Octopi", out); self.assertNotIn("Cachy", out)
+            have.clear(); have.update(("konsole", "flatpak")); self.run_cli("update")
+            self.assertIn("sudo pacman -Syu && flatpak update; laptopctl updated $?", " ".join(self.ran[-1]))
+            self.assertEqual(desk.updaters(), ["Flatpak", "pacman"])
+            # waiting updates come from every source
+            have.add("yay"); self.replies.update(checkupdates=(0, "mesa 1 -> 2\n", ""), yay=(0, "foo-git r1 -> r2\nheld 1 -> 2 [ignored]\n", ""), flatpak=(0, "org.x.App\n", ""))
+            self.assertEqual([u["name"] for u in desk.waiting()], ["mesa", "foo-git", "org.x.App"])
         finally:
             desk.STATES, desk.UPDATED, desk.CACHY, desk.shutil.which = old[:4]
             os.environ.pop("XDG_RUNTIME_DIR") if old[4] is None else os.environ.update(XDG_RUNTIME_DIR=old[4])

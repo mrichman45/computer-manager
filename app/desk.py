@@ -92,8 +92,40 @@ WEEKLY = ("legion-session", "msi-session")               # their weekly reminder
 DISCOVER = ("/", "org.kde.discover.NotifyNotifier")      # what Discover tells KDE's update icon after an update
 
 
+HELPERS = ("paru", "yay", "pikaur")                      # these install from the AUR too
+# every updater this knows: (command, name). None is needed; pacman is always there.
+UPDATERS = (("cachy-update", "Cachy-Update"), ("arch-update", "Arch-Update"), *((h, h) for h in HELPERS),
+            ("plasma-discover", "Discover"), ("octopi", "Octopi"), ("pamac-manager", "Pamac"), ("flatpak", "Flatpak"))
+
+
+def first(*tools):
+    return next((t for t in tools if shutil.which(t)), None)
+
+
 def cachy():
-    return next((t for t in ("cachy-update", "arch-update") if shutil.which(t)), None)
+    return first("cachy-update", "arch-update")
+
+
+def updaters():
+    """The names of the updaters on this laptop, the ones that install from Laptop Control first"""
+    found = [name for tool, name in UPDATERS if shutil.which(tool)]
+    if "Cachy-Update" in found and "Arch-Update" in found:      # one package, two commands
+        found.remove("Arch-Update")
+    return found + ["pacman"]
+
+
+def waiting():
+    """Updates from every source the updaters here can install: the repos, the AUR and Flatpak"""
+    out, helper = updates(), first(*HELPERS)
+    if helper:
+        for line in run(helper, "-Qua", timeout=60).stdout.splitlines():
+            p = line.split()
+            if len(p) == 4 and p[2] == "->":
+                out.append({"name": p[0], "old": p[1], "new": p[3]})
+    if shutil.which("flatpak"):
+        apps = run("flatpak", "remote-ls", "--updates", "--columns=application", timeout=60).stdout.split()
+        out += [{"name": a, "old": "", "new": ""} for a in sorted(set(apps)) if "." in a]
+    return out
 
 
 def lines(path):
@@ -149,10 +181,12 @@ def tell_reminders(worked):
         if not lines(f"{CACHY}/last_updates_check") and note and note[0].isdigit():
             run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
                 "--method", "org.freedesktop.Notifications.CloseNotification", note[0])
-        told.append("Cachy-Update")
+        told.append(dict(UPDATERS)[tool])
     if shutil.which("plasma-discover"):                  # KDE's update icon listens for this; Discover sends it too
         run("gdbus", "emit", "--session", "--object-path", DISCOVER[0], "--signal", DISCOVER[1])
         told.append("KDE's update icon")
+    if shutil.which("octopi-notifier"):                  # watches pacman's database itself, so it already knows
+        told.append("Octopi")
     write(UPDATED, f"{now}\n")
     return {"told": told, "left": left}
 
@@ -264,12 +298,19 @@ def launch(*cmd, after=None):
         raise ValueError(r.stderr.strip() or f"{cmd[0]} didn't start")
 
 
+def update_command():
+    """(name, command) of the updater to install with: the most complete one that's here. pacman always is."""
+    tool = cachy()
+    if tool:
+        return dict(UPDATERS)[tool], tool
+    helper = first(*HELPERS)
+    return helper or "pacman", (f"{helper} -Syu" if helper else "sudo pacman -Syu") + (" && flatpak update" if shutil.which("flatpak") else "")
+
+
 def update_terminal():
-    """Runs Cachy-Update, as its own notification does. It ends with questions, and the window is often closed there: the reminders
-    are told then too, going by what's really left."""
-    cmd = cachy()
-    if not cmd:
-        raise ValueError("Cachy-Update isn't installed; in a terminal: sudo pacman -S cachy-update")
+    """Cachy-Update ends with questions, and the window is often closed there: the reminders are told then too, going by what's
+    really left."""
+    cmd = update_command()[1]
     if not shutil.which("konsole"):
         raise ValueError(f"Konsole isn't installed; in a terminal: {cmd}")
     launch("konsole", "-e", "bash", "-c", f'{cmd}; laptopctl updated $?; echo; read -rp "Press Enter to close."', after="laptopctl updated 1")

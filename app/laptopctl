@@ -456,8 +456,9 @@ def desktop(a, as_json):
             return "\n" + left + (f"Told {', '.join(r['told'])}." if r["told"] else "Done.") + more
         return answer(as_json, lambda: {**desk.tell_reminders(a[1:] in ([], ["0"])), "leftovers": desk.leftovers()}, words)
     if a[1:] == ["history"]:
-        return answer(as_json, lambda: {"history": desk.history(), "known": desk.known(), "finished": desk.finished()}, lambda r: "\n".join(f"{h['date']}: {h['count']} packages" for h in r["history"]))
-    return answer(as_json, lambda: {"updates": desk.updates(), "history": desk.history()},
+        return answer(as_json, lambda: {"history": desk.history(), "known": desk.known(), "finished": desk.finished(), "updaters": desk.updaters(), "with": desk.update_command()[0]}, lambda r: "\n".join(
+            [f"Updaters found: {', '.join(r['updaters'])}. System update uses {r['with']}."] + [f"{h['date']}: {h['count']} packages" for h in r["history"]]))
+    return answer(as_json, lambda: {"updates": desk.waiting(), "history": desk.history()},
                   lambda r: "\n".join(f"{u['name']} {u['old']} -> {u['new']}" for u in r["updates"]) or "Everything is up to date.")
 
 

@@ -95,7 +95,7 @@ System update, Diagnostics, Automation and Device details. Search finds a settin
 | Display | refresh rate and adaptive refresh rate, through KDE's `kscreen-doctor` |
 | Lighting | a picture of the keyboard: click keys to give them their own color |
 | Macro keys | Legion: recorded key presses on the number pad's 0 to 9 |
-| System update | waiting updates (`checkupdates`), history, and an Install button that runs Cachy-Update in Konsole. Updating here also settles Cachy-Update, KDE's update icon and the weekly reminder (`laptopctl updated` does that by hand). Then it asks about what's left over: old package files, packages nothing needs, unused Flatpak parts, a restart (`laptopctl leftovers`, `laptopctl clean ...`) |
+| System update | waiting updates (`checkupdates`), history, and an Install button that runs the updater you have in Konsole: Cachy-Update or Arch-Update, else paru, yay, pikaur or pacman. None is required. Updating here also settles the reminders of Cachy-Update, KDE's update icon and the weekly reminder (`laptopctl updated` does that by hand). Then it asks about what's left over: old package files, packages nothing needs, unused Flatpak parts, a restart (`laptopctl leftovers`, `laptopctl clean ...`) |
 | Diagnostics | temperatures, fans and load over the last five minutes; opens Checkup for hardware tests |
 
 **Macro keys:** `laptop-control-macros.service` runs as root, only while there are macros. It doesn't take the keyboard over: it gives only the

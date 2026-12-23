@@ -9,6 +9,8 @@ Sheet {
     property var found: null                 // null = not asked yet
     property var history: []
     property string state_: ""
+    property string using: ""                // the updater Install runs
+    property var updaters: []                // all that are installed
     property var checked: 0                  // when Cachy-Update looked, if the list is its own
     property var installing: 0               // when Install was pressed, until the update ends
     property var questions: []               // what updates left behind
@@ -30,6 +32,8 @@ Sheet {
         app.query("updates history", function (r) {
             if (!r.ok) return
             page.history = r.history
+            page.using = r["with"]
+            page.updaters = r.updaters
             if (r.known && (page.found === null || page.checked)) { page.found = r.known.updates; page.checked = r.known.time }
             if (page.installing && r.finished >= page.installing) { page.installing = 0; page.kept = []; page.ask(); page.lookLeft() }
         })
@@ -46,7 +50,7 @@ Sheet {
     Timer { interval: 4000; repeat: true; running: page.installing > 0; onTriggered: page.look() }
     Card {
         title: page.found === null ? "Look for updates" : page.found.length ? page.found.length + " updates are waiting" : "Everything is up to date"
-        note: page.state_ !== "" ? page.state_ : page.checked ? "Cachy-Update looked " + new Date(page.checked * 1000).toLocaleString(Qt.locale(), "dddd HH:mm") + "." : "Drivers, the system and your apps all come from the same place on CachyOS."
+        note: page.state_ !== "" ? page.state_ : page.checked ? page.using + " looked " + new Date(page.checked * 1000).toLocaleString(Qt.locale(), "dddd HH:mm") + "." : "Drivers, the system and your apps all come from the same place on CachyOS."
         RowLayout {
             Pill {
                 text: "Check for updates"
@@ -72,7 +76,10 @@ Sheet {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: app.dim
-            text: "Updating here also settles CachyOS's own update reminders, so they won't ask again."
+            visible: page.using !== ""
+            text: "Installs with " + page.using + ". " + (page.updaters.length > 1 ? "Found on this laptop: " + page.updaters.join(", ") + ". " : "")
+                  + "Update reminders look again when you update here"
+                  + (page.updaters.indexOf("Pamac") >= 0 ? "; Pamac's icon follows at its own next check." : ".")
         }
         Repeater {
             model: (page.found || []).slice(0, 60)
