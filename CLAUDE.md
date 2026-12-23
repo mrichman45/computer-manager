@@ -107,7 +107,10 @@ Custom with it, 1800 at 60 °C without, so since 0.11.4 only while hot. A curve 
 point, each time from what the controller reports, so a whole curve may never have arrived; only a changed driver could tell.
 0.11.4 there: Custom 2100 rpm at 59 °C; in a game gpu_boost 15 -> 25 W and back; the fans sped up at 80 °C but changed 4 times a minute, so since 0.11.5 they
 wait for 4 s of heat and 30 s of calm.
-Open from 0.10.0: the real ranges of the limits, whether clocks survive the RTX's sleep, NVML's memory offset scale.
+0.11.5 there: fans steady. Doom Eternal, one scene, Custom: Lenovo's 80 + 15 W = 125 fps (RTX at 80 W, 1550 MHz); 150 + 25 W = 167 fps (136 W, 2340 MHz, so then its
+clock is the limit, not power), 65 °C. cpu_both 75 instead of 55: nothing gained, about 4 °C warmer. 1% lows switched between about 70 and 110 fps every minute
+or so with nothing changed: cause unknown.
+Open from 0.10.0: the ranges of the other limits, whether clocks survive the RTX's sleep, NVML's memory offset scale.
 
 0.9.0: on the V14 `status`, `info` and `screen` work, and Performance gives 26 W (2026-12-23). Not yet: the window there, 0.9.1's reminders, and on the
 Legion everything, above all macro-keys (does the c988 accept the new codes, do they come back, does recording get the right codes on Wayland),

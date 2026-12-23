@@ -52,10 +52,18 @@ Sheet {
     onVisibleChanged: if (visible) look()
     Timer { interval: 3000; repeat: true; running: page.visible && app.visible && app.visibility !== Window.Minimized; onTriggered: page.look() }
 
+    readonly property bool isFull: !!now.full && Object.keys(now.full).every(function (k) { return page.s.values[k] === now.full[k] })
     component Limits: Card {
         id: limits
         property var keys: []
+        property bool offersFull: false
         visible: keys.length > 0
+        Pill {
+            visible: limits.offersFull && !page.isFull
+            objectName: "tune-full"
+            text: "Full power"
+            onClicked: page.edit(function (d) { for (var k in page.now.full) d.values[k] = page.now.full[k]; d.on = true })
+        }
         Repeater {
             model: limits.keys
             delegate: TuneSlider {
@@ -104,7 +112,8 @@ Sheet {
             Layout.alignment: Qt.AlignTop
             Layout.fillWidth: true
             spacing: 20
-            Limits { title: "RTX power"; keys: page.cardKeys }
+            Limits { title: "RTX power"; keys: page.cardKeys; offersFull: true
+                note: page.isFull ? "Full power. Games run faster, warmer and louder." : "Lenovo's Custom mode gives the RTX only about half its power." }
             Card {
                 title: "RTX overclock"
                 note: page.now.settings.stopped ? "The laptop stopped unexpectedly while the RTX was overclocked, so this was switched off. Try lower numbers."

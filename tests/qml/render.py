@@ -142,11 +142,11 @@ sys.path.insert(0, os.path.join(ROOT, "app"))
 os.environ["LAPTOP_CONTROL_ROOT"] = os.environ["LAPTOP_CONTROL_HOME"] = "/nonexistent"
 os.environ["LAPTOP_CONTROL_LIB"] = os.path.join(ROOT, "app")
 import automation
-TUNING = {"ok": True, "available": True, "custom": True, "rtx_awake": False, "cpu_watts": 120,
+TUNING = {"ok": True, "available": True, "custom": True, "rtx_awake": False, "cpu_watts": 120, "full": {"gpu_base": 150, "gpu_boost": 25},
           "settings": {"on": True, "values": {"cpu_long": 140, "gpu_boost": 25}, "curve": [1, 1, 2, 3, 4, 6, 7, 8, 10, 10], "clocks": {"core": 120, "mem": 500}, "clocks_on": True, "stopped": False},
           "limits": {k: {"low": lo, "high": hi, "unit": u, "now": n, "normal": n, "problem": p, "waits": n is None} for k, lo, hi, u, n, p in (
               ("cpu_long", 35, 157, "W", 120, "the laptop made it 120 W"), ("cpu_short", 35, 200, "W", 162, ""), ("cpu_both", 35, 157, "W", 55, ""), ("cpu_tau", 1, 56, "s", 28, ""),
-              ("cpu_temp", 75, 100, "°C", 100, ""), ("gpu_base", 60, 175, "W", None, ""), ("gpu_boost", 0, 25, "W", None, ""), ("gpu_temp", 70, 87, "°C", None, ""))},
+              ("cpu_temp", 75, 100, "°C", 100, ""), ("gpu_base", 60, 150, "W", None, ""), ("gpu_boost", 0, 25, "W", None, ""), ("gpu_temp", 70, 87, "°C", None, ""))},
           "curve": {"available": True, "now": [1, 1, 2, 3, 4, 6, 7, 8, 10, 10], "normal": list(range(1, 11)), "low": [1, 1, 1, 1, 1, 1, 1, 3, 6, 8], "rpm": [1600, 2000, 2400, 2800, 3200, 3600, 4000, 4400, 4900, 5400], "problem": ""},
           "clocks": {"high": {"core": 300, "mem": 1500}}}
 DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now laptop-control.service"}
@@ -292,9 +292,12 @@ def run(path, status, pages, prefix):
         click(seen("tune-undo")); settle(300)
         if use.property("checked"):
             warnings.append("Undo left the switch on")
+        click(seen("tune-full")); settle(200)
         click(use); settle(200); h.commands = []; click(seen("tune-apply")); settle(300)
         if not any("tuning set" in c and '"cpu_short":162' in c for c in h.commands):
             warnings.append("Apply sent " + str(h.commands))
+        if not any('"gpu_base":150' in c for c in h.commands):
+            warnings.append("Full power didn't come along: " + str(h.commands))
         # search
         box = seen("search"); box.setProperty("text", "refresh rate"); QMetaObject.invokeMethod(box, "accepted"); settle(200)
         if root.property("page") != "display":

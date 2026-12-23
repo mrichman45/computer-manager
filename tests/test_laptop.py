@@ -1003,6 +1003,11 @@ class Tuning(LegionBase):
             self.s.tuner.step()
         self.assertEqual(get(f"{TMP}/systemctl.log").count(tuning.GPU_UNIT), 2); self.assertFalse(os.path.exists(tuning.GPU_MARK))
 
+    def test_full_power(self):
+        put(f"{LEGION}/gpu_ctgp_powerlimit", 80); put(f"{GPU}/power/runtime_status", "active"); self.run_cli("mode", "custom")
+        self.assertEqual(self.run_cli("tuning", "full")[0], 0); self.assertEqual((self.limit("gpu_ctgp_powerlimit"), self.limit("gpu_ppab_powerlimit")), (150, 25))
+        self.run_cli("tuning", "off"); self.assertEqual((self.limit("gpu_ctgp_powerlimit"), self.limit("gpu_ppab_powerlimit")), (80, 15))
+
     def test_a_crash_ends_the_overclock(self):
         put(f"{GPU}/power/runtime_status", "active"); self.run_cli("tuning", "clocks", "150", "0")
         self.assertTrue(os.path.exists(tuning.GPU_MARK))

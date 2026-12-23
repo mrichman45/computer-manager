@@ -24,10 +24,11 @@ LIMITS = {
     "cpu_both": ("cpu_cross_loading_powerlimit", 35, 157, "W", False),
     "cpu_tau": ("cpu_l1_tau", 1, 56, "s", False),
     "cpu_temp": ("cpu_temperature_limit", 75, 100, "°C", False),
-    "gpu_base": ("gpu_ctgp_powerlimit", 60, 175, "W", True),
+    "gpu_base": ("gpu_ctgp_powerlimit", 60, 150, "W", True),             # with gpu_boost 175 W, the most a laptop RTX is made for
     "gpu_boost": ("gpu_ppab_powerlimit", 0, 25, "W", True),
     "gpu_temp": ("gpu_temperature_limit", 70, 87, "°C", True),
 }
+FULL_POWER = {"gpu_base": 150, "gpu_boost": 25}         # accepted by the 16IRX8H with an RTX 4090: 125 -> 167 fps in the same scene (2026-12-23)
 CLOCKS = {"core": 300, "mem": 1500}                      # MHz on top of normal; the NVIDIA driver has its own limit too
 POINTS = 10
 IGNORES_CURVE = ("KWCN",)                                # BIOS of the 16IRX8H: takes a curve without an error and keeps its own (2026-12-23)
@@ -182,7 +183,7 @@ class Tuner:
         if not self.usable():
             return {"available": False}
         awake, before = self.awake_now(), load_json(BEFORE)
-        out = {"available": True, "custom": self.hw.mode() == "custom", "settings": self.set, "rtx_awake": awake, "limits": {},
+        out = {"available": True, "custom": self.hw.mode() == "custom", "settings": self.set, "rtx_awake": awake, "limits": {}, "full": FULL_POWER,
                "cpu_watts": self.cpu_watts()}
         for key, (_, low, high, unit, card) in LIMITS.items():
             if not self.file(key):

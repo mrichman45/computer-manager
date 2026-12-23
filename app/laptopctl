@@ -39,6 +39,7 @@
   laptopctl self [update]                               is there a newer Laptop Control | install it in Konsole
   laptopctl firmware                                    firmware updates fwupd knows of (only looks)
   laptopctl tuning [on|off]                             Legion: power limits and fan curve in Custom mode, RTX clocks
+  laptopctl tuning full                                 the RTX's full power in Custom mode (Lenovo gives it about half)
   laptopctl tuning LIMIT NUMBER|normal                  one limit (the names are in `laptopctl tuning`)
   laptopctl tuning curve LEVEL x10 | curve normal       fan levels 1-10 for the ten temperature steps
   laptopctl tuning clocks CORE MEMORY | clocks off      extra MHz for the RTX
@@ -442,6 +443,9 @@ def tune(a, as_json):
             s = json.loads(a[1])
         elif a in (["on"], ["off"]):
             s["on"] = a == ["on"]
+        elif a == ["full"]:
+            s["values"].update(t["full"])
+            s["on"] = True
         elif a in (["curve", "normal"], ["curve", "off"]):
             s["curve"] = None
         elif a[0] == "curve":
