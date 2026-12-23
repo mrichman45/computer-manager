@@ -6,13 +6,31 @@ post_install() {
     echo ">> Remove the old Lenovo Vantage and its GPU patch:  sudo laptopctl remove-vantage"
   fi
 }
+# Until 0.11.0 the power modes were a service of their own, legion-system. It may have been switched off: then that stays so.
+pre_upgrade() {
+  if [ -e /usr/lib/systemd/system/legion-system.service ] && [ ! -e /etc/systemd/system/legion-system.service ]; then
+    if grep -qi legion /sys/class/dmi/id/product_version 2>/dev/null && ! systemctl is-enabled -q legion-system.service 2>/dev/null; then
+      mkdir -p /var/lib/laptop-control
+      touch /var/lib/laptop-control/automation-off
+    fi
+    systemctl disable --now legion-system.service 2>/dev/null || true
+  fi
+}
+# The parts in your session are one service now; start it where somebody is logged in
+session_restart() {
+  for run in /run/user/[1-9]*; do
+    [ -S "$run/bus" ] && [ "${run##*/}" -ge 1000 ] || continue
+    who=$(id -nu "${run##*/}" 2>/dev/null) || continue
+    for what in daemon-reload "restart laptop-control-session.service"; do
+      runuser -u "$who" -- env XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="unix:path=$run/bus" systemctl --user $what 2>/dev/null || true
+    done
+  done
+}
 post_upgrade() {
   systemctl daemon-reload 2>/dev/null || true
   systemctl try-restart laptop-control.service 2>/dev/null || true
   systemctl try-restart laptop-control-debounce.service 2>/dev/null || true
-  if [ ! -e /etc/systemd/system/legion-system.service ]; then
-    systemctl try-restart legion-system.service 2>/dev/null || true
-  fi
+  session_restart
   if [ -e /usr/lib/systemd/system/thermald.service ] && grep -qx 83HD /sys/class/dmi/id/product_name 2>/dev/null; then
     echo ">> thermald isn't needed any more:  sudo pacman -Rns thermald"
   fi
@@ -23,9 +41,6 @@ post_upgrade() {
   fi
 }
 pre_remove() {
-  if [ ! -e /etc/systemd/system/legion-system.service ]; then
-    systemctl disable --now legion-system.service 2>/dev/null || true
-  fi
   systemctl disable --now laptop-control-debounce.service 2>/dev/null || true
   systemctl disable --now laptop-control.service 2>/dev/null || true
 }

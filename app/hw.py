@@ -4,7 +4,7 @@ Everything goes by which files exist, so other Lenovo laptops (such as the V14 G
 
 Rule: never wake the RTX to read something. Every read goes through rd(), which refuses anything of the graphics
 card's except the three values the kernel answers from its own memory (RTX_SAFE), and anything NVIDIA. The write-only
-notify_dgpu file, which does wake the card, is never used."""
+notify_dgpu file, which does wake the card, is only used by power.py, when the card is missing at boot and after sleep."""
 import glob, json, os, subprocess, time
 
 SYS = os.environ.get("LAPTOP_CONTROL_SYS", "/sys")
@@ -45,8 +45,8 @@ RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
 DEBOUNCE = f"{STATE}/debounce.json"                         # the keyboard filter's options
 FILTER_UNIT = "laptop-control-debounce.service"
 FILTER_MS = (20, 100, 45)                                   # lowest, highest, normal
-LEGION_KEYS = ("camera", "rtx_audio", "keyboard_filter", "legion_power")
-LEGION_UNITS = {"keyboard_filter": FILTER_UNIT, "legion_power": "legion-system.service"}
+LEGION_KEYS = ("camera", "rtx_audio", "keyboard_filter")
+LEGION_UNITS = {"keyboard_filter": FILTER_UNIT}
 
 
 class Refused(Exception):
@@ -281,7 +281,7 @@ class Laptop:
 
     def sync_kde(self, mode):
         """Tell power-profiles-daemon the same mode, for KDE's slider and the processor's own power preference. It
-        doesn't follow the file by itself. On a Legion, legion-system does this (it also looks at the charger)."""
+        doesn't follow the file by itself. On a Legion, power.py does this (it also looks at the charger)."""
         if self.is_legion() or mode not in PPD or not os.path.exists(PPCTL):
             return
         try:
@@ -332,8 +332,6 @@ class Laptop:
         if key == "rtx_audio":                       # the flag only: never touches the card
             managed = os.path.exists(f"{STATE}/rtx-audio-managed")
             return {"available": True, "on": not managed or os.path.exists(f"{ROOT}/etc/rtx-hdmi-audio")}
-        if key == "legion_power":
-            return {"available": True, "on": self.unit_runs(LEGION_UNITS[key])}
         return {"available": True, "on": self.unit_runs(FILTER_UNIT), "ms": self.filter_ms()}
 
     def job(self, name):

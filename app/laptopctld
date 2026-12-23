@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """laptopctld: Laptop Control's root service. Answers one JSON line per connection on /run/laptop-control/sock
-(group wheel). It does nothing between questions, except hold the fans at full speed while
-that's switched on, and on a V14 G5 keep Lenovo's power limits (limits.py).
+(group wheel). Between questions it does nothing, except: hold the fans at full speed while that's switched on, keep
+Lenovo's power limits on a V14 G5 (limits.py), and on a Legion look after the power modes (power.py) and tuning (tuning.py).
 
   {"cmd": "status"}                                 -> the whole status
   {"cmd": "set", "key": "charge_limit", "value": true} -> {"ok": true} or {"ok": false, "error": "..."}
   {"cmd": "tuning"}                                 -> Legion: power limits, fan curve and RTX clocks (tuning.py)
-  {"cmd": "script", "script": "legion-system", "name": "RED_PL1", "value": 125} -> a setting of the Legion's scripts
+  {"cmd": "automation", "name": "RED_PL1", "value": 125} -> a setting of the Legion's power automation
   {"cmd": "transfer"}                               -> Legion: take over the pieces Checkup installed"""
-import grp, json, os, select, signal, socket, subprocess, sys, time
+import grp, json, os, select, signal, socket, sys, time
 sys.path.insert(0, os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control"))
 from limits import BadVault, Keeper
-import automation, macros, tuning
+import automation, macros, power, tuning
 from hw import Laptop, LEGION_KEYS, Refused, STATE, SWITCHES, SYS, wr
 
 RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
 SOCK = f"{RUN}/sock"
-HOLD = f"{RUN}/fan-full"          # exists while full speed is on; legion-system leaves the fans alone meanwhile
+HOLD = f"{RUN}/fan-full"          # exists while full speed is on; power.py leaves the fans alone meanwhile
 GRAPHICS = f"{RUN}/graphics"      # what this boot started with, and what was asked for since (/run is empty at boot)
 VERSION_FILE = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/VERSION"
 LIMITS_OFF = f"{STATE}/power-limits-off"    # exists once the user switched Lenovo's power limits off
@@ -54,7 +54,7 @@ class Service:
         self.hold = load(HOLD)                       # a crash leaves it behind: carry on holding
         self.stop = False
         self.keeper, self.limits_problem, self.limits_failed = None, "", 0
-        self.tuner = tuning.Tuner(self.hw, log)
+        self.tuner, self.power = tuning.Tuner(self.hw, log), power.Power(self.hw, log)
         try:
             with open(VERSION_FILE) as f:
                 self.version = f.read().strip()
@@ -71,7 +71,7 @@ class Service:
             return
         before, unlock = self.hw.mode(), self.hw.fan_unlock()
         hold = {"mode": before, "unlock": unlock, "custom": False}
-        # The flag comes first, so legion-system doesn't switch the fans back in between
+        # The flag comes first, so power.py doesn't switch the fans back in between
         save(HOLD, hold)
         try:
             try:
@@ -242,24 +242,32 @@ class Service:
         if on != self.hw.unit_runs(MACRO_UNIT):          # it reads changes by itself while it runs
             self.hw.systemctl("enable" if on else "disable", "--now", MACRO_UNIT, timeout=20)
 
-    # ---------- the Legion's scripts (automation.py) ----------
+    # ---------- what the Legion does by itself (power.py) ----------
 
-    def set_script(self, script, name, value):
+    def set_automation(self, name, value):
         if not self.hw.is_legion():
             raise Refused("this only works on a Legion")
-        if script not in ("legion-system", "legion-power"):          # legion-session's belong to the user
+        if automation.entry(name)[0] == "session":                  # those belong to the user
             raise Refused("there's no such setting")
-        lib = f"{os.path.dirname(VERSION_FILE)}/legion"
         try:
-            new = automation.new_text(script, name, value, lib)
+            new = automation.new_text(name, value)
         except ValueError as e:
             raise Refused(str(e)) from e
-        if value is False and (script == "legion-power" or name == "TUNABLES"):      # undo it first: switched off, the script won't
-            subprocess.run([f"{lib}/legion-power", "ac"], capture_output=True, timeout=20, env={**os.environ, "QUIET": "1"})
-        automation.write(automation.conf(script), new)
-        log(script, name, "=", value)
-        if self.hw.unit_runs("legion-system.service"):
-            self.hw.systemctl("restart", "legion-system.service", timeout=40)
+        automation.write(automation.CONF, new)
+        log(name, "=", value)
+        self.power.reload()
+
+    def set_power(self, on):
+        if not self.power.available():
+            raise Refused("this only works on a Legion" if not self.hw.is_legion() else "Checkup's own legion-system is still installed: laptopctl transfer")
+        self.power.set_on(on)
+
+    def ready(self):
+        """Tell systemd, so the login screen can start"""
+        where = os.environ.get("NOTIFY_SOCKET")
+        if where:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.sendto(b"READY=1", "\0" + where[1:] if where[0] == "@" else where)
 
     # ---------- the questions ----------
 
@@ -273,6 +281,7 @@ class Service:
                 "mode": self.hw.mode(), "modes": self.hw.modes(),
                 "switches": {**{k: self.hw.switch(k) for k in SWITCHES}, "power_limits": self.limits(),
                              **{k: self.hw.extra(k) for k in LEGION_KEYS},
+                             "legion_power": {"available": self.power.available(), "on": self.power.on() if self.power.available() else None},
                              "fn_left": self.hw.fn_left(),
                              "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
                 "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
@@ -308,6 +317,8 @@ class Service:
             self.hw.set_msi("fn_key", "left" if value else "right")
         elif key in LEGION_KEYS:
             self.hw.set_extra(key, value)
+        elif key == "legion_power":
+            self.set_power(value)
         elif key == "power_limits":
             self.set_limits(value)
         elif key in SWITCHES:
@@ -326,11 +337,13 @@ class Service:
                 return {"ok": True}
             if q["cmd"] == "tuning":
                 return {"ok": True, **self.tuner.status()}
-            if q["cmd"] == "script":
-                self.set_script(str(q["script"]), str(q["name"]), q["value"])
+            if q["cmd"] == "automation":
+                self.set_automation(str(q["name"]), q["value"])
                 return {"ok": True}
             if q["cmd"] == "transfer":
                 self.hw.job("transfer")
+                if self.power.on():
+                    self.power.start()
                 self.hw.allow_serial()
                 return {"ok": True}
             return {"ok": False, "error": "unknown command"}
@@ -382,14 +395,22 @@ class Service:
         signal.signal(signal.SIGINT, quit_)
         self.graphics()                              # note this boot's graphics mode
         log("Laptop Control", self.version, "ready; Legion driver:", self.hw.legion() or "not loaded")
+        try:
+            if self.hw.is_legion():
+                automation.take_over()
+            if self.power.on():
+                self.power.start()
+        except Exception as e:                       # whatever it is, the login screen mustn't wait for it
+            log("power automation:", repr(e))
+        self.ready()
         self.limits_at_start()
         try:
             self.hw.allow_serial()
         except OSError as e:
             log("Fn+N can't show the serial number:", e)
-        next_hold = next_limits = next_tuning = 0
+        next_hold = next_limits = next_tuning = next_power = 0
         while not self.stop:
-            ready = select.select([srv, wake_r], [], [], HOLD_CHECK if self.hold else LIMITS_CHECK if self.keeper
+            ready = select.select([srv, wake_r], [], [], power.CHECK if self.power.on() else HOLD_CHECK if self.hold else LIMITS_CHECK if self.keeper
                                   else tuning.CHECK if self.tuner.busy() else None)[0]
             if srv in ready:
                 try:
@@ -402,6 +423,12 @@ class Service:
             if self.keeper and time.monotonic() >= next_limits:
                 self.limits_step()
                 next_limits = time.monotonic() + LIMITS_CHECK
+            if self.power.on() and time.monotonic() >= next_power:
+                try:
+                    self.power.step()
+                except Exception as e:
+                    log("power automation:", repr(e))
+                next_power = time.monotonic() + power.CHECK
             if self.tuner.busy() and time.monotonic() >= next_tuning:
                 try:
                     self.tuner.step()

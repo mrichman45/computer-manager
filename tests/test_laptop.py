@@ -7,7 +7,7 @@ APP = os.path.join(os.path.dirname(HERE), "app")
 TMP = tempfile.mkdtemp(prefix="legion-test-")
 os.environ.update(LAPTOP_CONTROL_SYS=f"{TMP}/sys", LAPTOP_CONTROL_RUN=f"{TMP}/run", LAPTOP_CONTROL_LIB=APP,
                   LAPTOP_CONTROL_ROOT=f"{TMP}/root", LAPTOP_CONTROL_STATE=f"{TMP}/state",
-                  LAPTOP_CONTROL_HOME=f"{TMP}/home", LAPTOP_CONTROL_DEV=f"{TMP}/dev", XDG_RUNTIME_DIR=f"{TMP}/run", LAPTOP_CONTROL_SYSTEMCTL=f"{TMP}/systemctl")
+                  LAPTOP_CONTROL_HOME=f"{TMP}/home", LAPTOP_CONTROL_DEV=f"{TMP}/dev", XDG_RUNTIME_DIR=f"{TMP}/run", LAPTOP_CONTROL_EVENTS=f"{TMP}/run/legion-system", LAPTOP_CONTROL_PROC=f"{TMP}/proc", LAPTOP_CONTROL_SYSTEMCTL=f"{TMP}/systemctl")
 sys.path.insert(0, APP)
 sys.dont_write_bytecode = True
 import hw
@@ -21,7 +21,9 @@ def script(name):
 
 
 daemon, cli, jobs, light = script("laptopctld"), script("laptopctl"), script("laptop-control-job"), script("legion/keyboard-light")
-import lighting, tuning
+agent = script("laptop-control-session")
+OLD_SCRIPTS = os.path.join(HERE, "old")                 # the owner's shell scripts that power.py replaced
+import automation, lighting, power, session, tuning
 SYS = f"{TMP}/sys"
 LEGION, IDEAPAD = f"{SYS}/bus/platform/devices/PNP0C09:00", f"{SYS}/bus/platform/devices/VPC2004:00"
 GPU = f"{SYS}/bus/pci/devices/0000:01:00.0"
@@ -97,7 +99,7 @@ class Settings(Base):
         self.assertEqual((st["mode"], st["rtx"], st["graphics"]["mode"]), ("balanced", "suspended", "hybrid"))
         self.assertEqual({k: v["on"] for k, v in st["switches"].items()},
                          dict(charge_limit=True, rapid_charge=False, overdrive=True, fn_lock=False, win_lock=False,
-                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None, legion_power=False, camera=True, rtx_audio=True, keyboard_filter=False, fn_left=None))
+                              touchpad=True, usb_charging=True, fan_full=False, power_limits=None, legion_power=True, camera=True, rtx_audio=True, keyboard_filter=False, fn_left=None))
         self.assertEqual(st["battery"], dict(percent=79, state="Not charging", charger=True, watts=0.0, health=90))
         self.assertEqual((st["sensors"]["cpu_temp"], [f["rpm"] for f in st["sensors"]["fans"]]), (51, [1900, 2000]))
 
@@ -181,6 +183,7 @@ FAKE_SYSTEMCTL = """#!/bin/bash
 echo "$@" >> TMP/systemctl.log
 user=; [ "$1" = --user ] && { user=1; shift; }
 verb=$1; unit=${@: -1}; cg=TMP/sys/fs/cgroup/system.slice/$unit; t=graphical-session; [ "$unit" = legion-session.service ] && t=default
+[ -n "$user" ] || [ "$1" != is-active ] || { cat TMP/active-$2 2>/dev/null || echo inactive; exit; }
 wants=TMP/home/.config/systemd/user/$t.target.wants
 case "$verb$user" in
   enable|restart) mkdir -p $cg ;; disable) rm -rf $cg ;;
@@ -223,8 +226,7 @@ class LegionBase(Base):
         root, lib = f"{TMP}/root", f"{TMP}/lib"
         shutil.rmtree(lib, ignore_errors=True)
         os.makedirs(f"{lib}/legion"); shutil.copy(f"{APP}/hw.py", lib); shutil.copy(f"{APP}/moves.py", lib)
-        for f in ("legion-system", "legion-power"):
-            shutil.copy(f"{APP}/legion/{f}", f"{lib}/legion")
+        shutil.copy(f"{APP}/automation.py", lib)
         shutil.rmtree(f"{TMP}/home", ignore_errors=True)
         flags = {"webcam": (f"{root}/var/lib/webcam-switch/off", "off"), "rtx-hdmi-audio": (f"{root}/etc/rtx-hdmi-audio", "on")}
         for name, (flag, when) in flags.items():
@@ -336,7 +338,7 @@ class LegionServices(LegionBase):
         """As Checkup installed them: the packaged scripts without this package's own lines."""
         self.root, self.bin = f"{TMP}/root", f"{TMP}/home/.local/bin"
         for f in ("legion-system", "legion-power", "legion-session", "gpu-run", "game-gpu", "steam-gpu", "gpu-app"):
-            text = "".join(l for l in open(f"{APP}/legion/{f}") if "LAPTOP_CONTROL_DMI" not in l and "laptop-control/legion-" not in l)
+            text = "".join(l for l in open(f"{OLD_SCRIPTS if f in jobs.SYS_SCRIPTS else APP + '/legion'}/{f}") if "LAPTOP_CONTROL_DMI" not in l and "laptop-control/legion-" not in l)
             text = text.replace('DESKTOP_USER=""', "DESKTOP_USER=michael")
             for a, b in edit.get(f.replace("-", "_"), []):
                 self.assertIn(a, text)
@@ -356,9 +358,8 @@ class LegionServices(LegionBase):
         rc, out = self.run_cli("transfer")
         self.assertEqual(rc, 0, out)
         self.assertEqual([f for f in jobs.SYS_FILES if os.path.lexists(self.root + f)], [])
-        conf = get(f"{self.root}/etc/laptop-control/legion-system.conf").splitlines()[1:]
-        self.assertEqual(sorted(l.split()[0] for l in conf), ["BOOST_ON=82", "RED_PL1=130"])
-        self.assertIn("DESKTOP_USER=michael", get(f"{self.root}/etc/laptop-control/legion-power.conf"))
+        conf = get(automation.CONF).splitlines()[1:]
+        self.assertEqual(sorted(l.split()[0] for l in conf), ["BOOST_ON=82", "DESKTOP_USER=michael", "RED_PL1=130"])
         self.assertIn("UPDATE_DAYS=14", get(f"{TMP}/home/.config/laptop-control/legion-session.conf"))
         self.assertEqual(get(self.root + jobs.MODULES), "legion_laptop")
         self.assertTrue(os.path.exists(f"{self.root}{jobs.SYS_UNIT}.d/mine.conf"))
@@ -377,8 +378,8 @@ class LegionServices(LegionBase):
                           gpu_run=[("on_ac=no", "on_ac=yes")])
         rc, out = self.run_cli("transfer")
         self.assertEqual(rc, 1)
-        self.assertIn("legion-system on this laptop has code", out); self.assertIn("legion-session on this laptop has code", out)
-        self.assertIn("sleep 3", get(f"{TMP}/state/legion-system.diff"))
+        self.assertIn("legion-system on this laptop was changed", out); self.assertIn("legion-session on this laptop has code", out)
+        self.assertFalse(cli.status()["switches"]["legion_power"]["available"])     # the old one still does it, so not both
         for p in (self.root + jobs.SYS_UNIT, f"{self.root}/usr/local/bin/legion-system", f"{self.root}/usr/local/bin/legion-power",
                   f"{self.bin}/legion-session", f"{TMP}/home/.config/systemd/user/legion-session.service"):
             self.assertTrue(os.path.exists(p), p)
@@ -393,14 +394,12 @@ class LegionServices(LegionBase):
 
     def test_scripts_and_units_refuse_the_v14(self):
         put(f"{TMP}/v14", "Lenovo V14 G5 IRL")
-        for f in ("legion-system", "legion-power", "legion-session"):
+        for f in ("legion-session",):
             r = subprocess.run([f"{APP}/legion/{f}", "status"], capture_output=True, text=True, timeout=10,
                                env=dict(os.environ, LAPTOP_CONTROL_DMI=f"{TMP}/v14", HOME=f"{TMP}/nohome"))
             self.assertEqual((r.returncode, r.stdout), (1, ""), f)
             self.assertIn("only works on a Legion", r.stderr)
         self.assertFalse(os.path.exists(f"{TMP}/nohome"))
-        for u in ("legion-system", "legion-session"):
-            self.assertIn("ExecCondition=/usr/bin/grep -qi legion", open(f"{APP}/../data/legion/{u}.service").read())
 
     def test_v14_keeps_everything_where_it_is(self):
         put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
@@ -702,7 +701,7 @@ class Lighting(LegionBase):
         self.assertEqual(os.listdir(f"{TMP}/root/etc/udev/rules.d"), [])
         self.assertEqual((get(lighting.CONFIG), lighting.picked(), self.on("keyboard_light")), (KEYFX_CONFIG.strip(), "sunset", True))
         calls = get(f"{TMP}/systemctl.log")
-        self.assertLess(calls.index("try-restart legion-session"), calls.index("stop keyfx.service openrgb-server.service"))
+        self.assertLess(calls.index("stop keyfx.service openrgb-server.service"), calls.rindex("start laptop-control-session.service"))
         import tarfile
         state = f"{self.home}/.local/state/laptop-control"
         with tarfile.open(f"{state}/" + next(f for f in os.listdir(state) if f.startswith("keyfx-backup"))) as t:
@@ -728,12 +727,11 @@ class Lighting(LegionBase):
         self.assertFalse(os.path.exists(lighting.CONFIG)); self.assertTrue(os.path.exists(f"{self.home}/.local/bin/keyfx"))
         r = subprocess.run([sys.executable, f"{APP}/legion/keyboard-light", "check"], capture_output=True, text=True, env=dict(os.environ, LAPTOP_CONTROL_DMI=f"{TMP}/v14"))
         self.assertEqual(r.returncode, 1); self.assertIn("only works on a Legion", r.stderr)
-        self.assertIn("ExecCondition=/usr/bin/grep -qi legion", open(f"{APP}/../data/legion/laptop-control-light.service").read())
 
     def test_nothing_to_install(self):
         """Only Python's standard library."""
         import ast
-        for f in ("lighting.py", "games.py", "info.py", "desk.py", "macros.py", "auto-close", "legion/macro-keys", "legion/keyboard-light", "laptopctl", "hw.py", "laptopctld"):
+        for f in ("lighting.py", "games.py", "info.py", "desk.py", "macros.py", "automation.py", "power.py", "session.py", "tuning.py", "laptop-control-session", "auto-close", "legion/macro-keys", "legion/keyboard-light", "laptopctl", "hw.py", "laptopctld"):
             for n in ast.walk(ast.parse(open(f"{APP}/{f}").read())):
                 for m in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []:
                     self.assertTrue(m.split(".")[0] in sys.stdlib_module_names or os.path.exists(f"{APP}/{m}.py"), (f, m))
@@ -1028,22 +1026,168 @@ class Tuning(LegionBase):
             put(f"{TMP}/state/tuning.json", json.dumps(dict(clocks_on=False, clocks=dict(core=150, mem=100)))); tool.main(Lib())
             self.assertEqual(offs, {0: 0, 2: 0})
 
-    def test_script_settings(self):
-        import automation
-        conf = f"{TMP}/root/etc/laptop-control/legion-system.conf"
-        put(conf, "# mine\nRED_PL1=110   # quieter\nSETTLE=2")
+    def test_automation_settings(self):
+        old = automation.OLD_CONFS
+        put(old[0], "# mine\nRED_PL1=110   # quieter\nSETTLE=2"); put(old[1], "AUDIO_PS=no")
+        automation.take_over()                                                                         # two files become one
+        self.assertEqual(get(automation.CONF), "# mine\nRED_PL1=110   # quieter\nSETTLE=2\nAUDIO_PS=no")
+        self.assertFalse(any(map(os.path.exists, old)))
         self.assertIn("110 W", self.run_cli("automation")[1])
-        self.assertEqual(self.run_cli("automation", "legion-system", "RED_PL1", "140")[0], 0)
-        self.assertEqual(get(conf), "# mine\nSETTLE=2\nRED_PL1=140")
-        self.assertEqual(self.run_cli("automation", "legion-system", "QUIET_CAP", "2.5")[0], 0); self.assertIn("QUIET_CAP=2500000", get(conf))
-        self.assertEqual(self.run_cli("automation", "legion-system", "PERF_BOOST", "off")[0], 0); self.assertIn("PERF_BOOST=no", get(conf))
-        for a in (("legion-system", "BOOST_ON", "70"), ("legion-system", "RED_PL1", "20"), ("legion-system", "RED_PL1", "500"), ("legion-system", "SETTLE", "1"),
-                  ("legion-system", "PERF_BOOST", "$(x)"), ("legion-power", "USB_RPM", "5"), ("other", "X", "1")):
-            before = get(conf); self.assertEqual(self.run_cli("automation", *a)[0], 1, a); self.assertEqual(get(conf), before)
-        self.assertEqual(self.run_cli("automation", "legion-session", "UPDATE_DAYS", "14")[0], 0)
-        self.assertIn("UPDATE_DAYS=14", get(f"{TMP}/home/.config/laptop-control/legion-session.conf"))
-        names = {(s, r[0]) for s, rows in automation.TABLE.items() for r in rows}                # every setting really exists in its script
-        self.assertEqual(names, {(x["script"], x["name"]) for x in automation.shown(f"{APP}/legion")})
+        for name, word, line in (("RED_PL1", "140", "RED_PL1=140"), ("QUIET_CAP", "2.5", "QUIET_CAP=2500000"), ("PERF_BOOST", "off", "PERF_BOOST=no")):
+            self.assertEqual(self.run_cli("automation", name, word)[0], 0); self.assertIn(line, get(automation.CONF))
+        self.assertTrue(get(automation.CONF).startswith("# mine\nSETTLE=2\nAUDIO_PS=no"))
+        for a in (("BOOST_ON", "70"), ("RED_PL1", "20"), ("RED_PL1", "500"), ("SETTLE", "1"), ("PERF_BOOST", "$(x)"), ("USB_RPM", "5"), ("X", "1")):
+            before = get(automation.CONF); self.assertEqual(self.run_cli("automation", *a)[0], 1, a); self.assertEqual(get(automation.CONF), before)
+        self.assertEqual(self.run_cli("automation", "UPDATE_DAYS", "14")[0], 0); self.assertIn("UPDATE_DAYS=14", get(automation.SESSION_CONF))
+        names = [r[0] for rows in automation.TABLE.values() for r in rows]                          # each one really exists
+        self.assertEqual(names, [x["name"] for x in automation.shown()]); self.assertEqual(len(names), len(set(names)))
+
+
+class PowerModes(LegionBase):
+    """power.py does what the shell scripts did: both run on the same laptop, and the files have to end up the same."""
+    MODES = ("low-power", "quiet", "balanced", "performance", "custom")
+
+    def setUp(self):
+        super().setUp()
+        self.slept, self.said = [], []
+        self.s.power.sleep, self.s.power.log = self.slept.append, lambda *a: self.said.append(" ".join(map(str, a)))
+        self.cpu = f"{SYS}/devices/system/cpu"
+        put(f"{SYS}/class/dmi/id/product_version", "Legion Pro 7 16IRX8H"); put(f"{TMP}/legion", "Legion Pro 7 16IRX8H")
+        put(f"{self.cpu}/intel_pstate/no_turbo", 0)
+        for i, top in enumerate((5400000, 5400000, 3900000)):
+            put(f"{self.cpu}/cpu{i}/cpufreq/cpuinfo_max_freq", top); put(f"{self.cpu}/cpu{i}/cpufreq/scaling_max_freq", top)
+        put(f"{SYS}/class/power_supply/ACAD/online", 1); put(f"{SYS}/bus/pci/rescan", "")
+        for d, driver in (("0000:00:1f.3", "snd_hda_intel"), ("0000:02:00.0", "nvme"), ("0000:01:00.0", "nvidia"), ("0000:00:14.0", None)):
+            put(f"{SYS}/bus/pci/devices/{d}/power/control", "on")
+            if driver:
+                os.makedirs(f"{SYS}/bus/pci/drivers/{driver}", exist_ok=True); os.symlink(f"{SYS}/bus/pci/drivers/{driver}", f"{SYS}/bus/pci/devices/{d}/driver")
+        put(f"{SYS}/bus/usb/devices/1-1/power/control", "on")
+        put(f"{SYS}/module/snd_hda_intel/parameters/power_save", 0); put(f"{SYS}/module/snd_hda_intel/parameters/power_save_controller", "N")
+        put(f"{TMP}/proc/sys/vm/dirty_writeback_centisecs", 500)
+
+    def tree(self, root):
+        return {os.path.relpath(os.path.join(d, f), root): get(os.path.join(d, f)) for top in ("sys", "proc") for d, _, fs in os.walk(f"{root}/{top}") for f in fs}
+
+    def test_same_as_the_shell_scripts(self):
+        settings = ("", "QUIET_CAP=1500000\nBALANCED_CAP=9000000\nPERF_FULLSPEED=yes\nNVME_RPM=yes\nUSB_RPM=yes\nWAKE_ALWAYS=yes", "FAN_CONTROL=no\nTUNABLES=no\nDGPU_WAKE=no",
+                    "PCI_RPM=no\nAUDIO_PS=no\nWRITEBACK=no")
+        n = 0
+        for conf in settings:
+            for mode in self.MODES:
+                for charger in (1, 0):
+                    # both start from the other power source's state, so there's something to undo
+                    put(f"{SYS}/firmware/acpi/platform_profile", mode); put(f"{SYS}/class/power_supply/ACAD/online", charger)
+                    put(f"{LEGION}/fan_unlock", 1); put(f"{LEGION}/fan_fullspeed", 1)
+                    shutil.rmtree(f"{TMP}/copy", ignore_errors=True)
+                    for d in ("sys", "proc"):
+                        shutil.copytree(f"{TMP}/{d}", f"{TMP}/copy/{d}", symlinks=True)
+                    put(f"{TMP}/old.conf", conf)
+                    for f in ("legion-system", "legion-power"):
+                        text = open(f"{OLD_SCRIPTS}/{f}").read().replace(f"/etc/laptop-control/{f}.conf", f"{TMP}/old.conf")
+                        text = text.replace("/usr/lib/laptop-control/legion/legion-power", f"{TMP}/bin/legion-power").replace("EVENTS=/run/legion-system", f"EVENTS={TMP}/copy/events")
+                        put(f"{TMP}/bin/{f}", text.replace("$SYS/devices/platform/legion", "$SYS/bus/platform/devices/PNP0C09:00").replace("sleep 1", "sleep 0"))
+                        os.chmod(f"{TMP}/bin/{f}", 0o755)
+                    r = subprocess.run(["sh", f"{TMP}/bin/legion-system"], env=dict(os.environ, SYS_ROOT=f"{TMP}/copy", ONCE="1", LAPTOP_CONTROL_DMI=f"{TMP}/legion"), capture_output=True, text=True, timeout=20)
+                    self.assertIn("started", r.stdout, r.stderr)
+                    put(automation.CONF, conf); self.s.power.start()
+                    self.assertEqual(self.tree(f"{TMP}"), self.tree(f"{TMP}/copy"), (conf, mode, charger)); n += 1
+        self.assertEqual(n, 40)
+
+    def test_through_a_day(self):
+        p = self.s.power
+        rapl = power.LONG_POWER; put(rapl, 80000000); p.start()
+        def mode(m):
+            put(f"{SYS}/firmware/acpi/platform_profile", m); p.step()
+        mode("performance"); self.assertEqual(get(rapl), "125000000")                                 # the new board only gives 80 W
+        h = f"{SYS}/class/hwmon/hwmon5/temp1_input"
+        for t, unlock in ((79000, "0"), (80000, "1"), (76000, "1"), (75000, "0")):
+            put(h, t); p.step(); self.assertEqual((t, get(f"{LEGION}/fan_unlock")), (t, unlock))
+        mode("balanced"); self.assertEqual(get(rapl), "80000000"); self.assertEqual(get(f"{self.cpu}/cpu0/cpufreq/scaling_max_freq"), "3800000")
+        mode("performance"); put(f"{SYS}/class/power_supply/ACAD/online", 0); p.step()                  # unplugged
+        self.assertEqual((get(rapl), get(f"{SYS}/bus/pci/devices/0000:00:14.0/power/control"), get(f"{SYS}/bus/pci/devices/0000:01:00.0/power/control")), ("80000000", "auto", "on"))
+        self.run_cli("automation", "TUNABLES", "off"); self.assertEqual(get(f"{SYS}/bus/pci/devices/0000:00:14.0/power/control"), "on")   # switched off: undone
+        put(power.HOLD, "{}"); put(f"{LEGION}/fan_unlock", 1); mode("quiet"); self.assertEqual(get(f"{LEGION}/fan_unlock"), "1")      # full speed is held
+        self.assertEqual(get(f"{self.cpu}/intel_pstate/no_turbo"), "1")
+        # asleep and back: only then the card is woken
+        self.assertEqual(get(f"{LEGION}/notify_dgpu"), ""); p.clock -= 60; p.step(); self.assertEqual(get(f"{LEGION}/notify_dgpu"), "1")
+        # off: nothing more happens
+        self.run_cli("set", "legion_power", "off"); self.assertFalse(p.on()); self.assertFalse(self.on("legion_power"))
+
+    def test_refused_turbo_is_tried_again(self):
+        p, old = self.s.power, hw.wr
+        tries = []
+        def refuse(path, v):
+            if path.endswith("no_turbo"):
+                tries.append(v); raise OSError(1, "no")
+            old(path, v)
+        p.start(); hw.wr = refuse; put(f"{SYS}/firmware/acpi/platform_profile", "quiet")
+        for _ in range(8):
+            p.step()
+        self.assertGreaterEqual(len(tries), 6); self.assertIn("the firmware refuses the turbo setting; trying again in 30 s", self.said)
+
+    def test_programs_it_starts(self):
+        log = f"{TMP}/pp.log"
+        put(f"{TMP}/ppctl", f'#!/bin/sh\necho "$@" >> {log}\n[ "$1" = get ] && echo balanced; true'); os.chmod(f"{TMP}/ppctl", 0o755)
+        put(f"{TMP}/root/usr/lib/systemd/system/nvidia-powerd.service", "x"); put(f"{TMP}/root/usr/local/bin/rtx-hdmi-auto", "x"); os.chmod(f"{TMP}/root/usr/local/bin/rtx-hdmi-auto", 0o755)
+        old, hw.PPCTL = hw.PPCTL, f"{TMP}/ppctl"
+        outside = []; self.s.power.outside = lambda *c: outside.append(c)
+        try:
+            put(f"{SYS}/firmware/acpi/platform_profile", "performance"); self.s.power.start(); self.s.power.step()
+            self.assertIn("set performance", get(log)); self.assertIn("--no-block start nvidia-powerd.service", get(f"{TMP}/systemctl.log"))
+            put(f"{SYS}/class/power_supply/ACAD/online", 0); put(f"{TMP}/active-nvidia-powerd.service", "active"); self.s.power.step()
+            self.assertIn("--no-block stop nvidia-powerd.service", get(f"{TMP}/systemctl.log"))
+            self.assertEqual(outside, [(power.HDMI_TOOL,)])                                             # once, not again and again
+        finally:
+            hw.PPCTL = old; os.unlink(f"{TMP}/active-nvidia-powerd.service")
+
+    def test_never_elsewhere(self):
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        self.assertFalse(self.s.power.on()); self.assertEqual(self.run_cli("automation", "RED_PL1", "130")[0], 1)
+
+
+class SessionService(LegionBase):
+    def setUp(self):
+        super().setUp()
+        self.old = dict(session.PARTS)
+        self.log = f"{TMP}/parts.log"; put(self.log, "")
+        self.conf = f"{TMP}/part.conf"; put(self.conf, "1")
+        for key, line, legion, always, conf in (("lenovo_keys", "exec sleep 60", True, False, None), ("keyboard_light", "exit 0", True, False, None),
+                                                ("legion_session", "sleep 60 & wait", True, True, self.conf), ("auto_close", "exit 3", False, False, None)):
+            session.PARTS[key] = (["sh", "-c", f"echo {key} >> {self.log}; {line}"], legion, always, conf)
+
+    def tearDown(self):
+        session.PARTS.update(self.old); super().tearDown()
+
+    def begun(self, key):
+        time.sleep(0.15)
+        return get(self.log).split().count(key)
+
+    def test_takes_over_the_separate_services(self):
+        for k in ("lenovo_keys", "auto_close"):
+            os.makedirs(os.path.dirname(session.old_link(k)), exist_ok=True); os.symlink("/gone", session.old_link(k))
+        self.assertEqual({k: self.on(k) for k in session.PARTS}, dict(lenovo_keys=True, keyboard_light=False, legion_session=False, auto_close=True))   # also before it ran
+        with contextlib.redirect_stdout(io.StringIO()):
+            agent.take_over(); agent.take_over()
+        self.assertFalse(any(os.path.lexists(session.old_link(k)) for k in session.PARTS))
+        self.assertEqual(json.loads(get(session.FILE)), dict(lenovo_keys=True, keyboard_light=False, legion_session=False, auto_close=True))
+        self.assertIn("--user stop laptop-control-fn.service laptop-control-autoclose.service", get(f"{TMP}/systemctl.log"))
+
+    def test_runs_and_stops_parts(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            a = agent.Agent(True)
+            a.step(); self.assertFalse(a.running)
+            for k in session.PARTS:
+                session.set_part(k, True)
+            a.step(); self.assertEqual([self.begun(k) for k in session.PARTS], [1, 1, 1, 1])
+            a.step(); a.wait = {k: v if v == float("inf") else 0 for k, v in a.wait.items()}; a.step()
+            self.assertEqual([self.begun(k) for k in session.PARTS], [1, 1, 1, 2])                      # a mistake: again; a normal end: not
+            helper = a.running["legion_session"][0].pid
+            put(self.conf, "2"); os.utime(self.conf, (1, 1)); a.step(); self.assertEqual(self.begun("legion_session"), 2)
+            left = subprocess.run(["ps", "-eo", "pgid=,stat="], capture_output=True, text=True).stdout.splitlines()
+            self.assertFalse([l for l in left if l.split()[0] == str(helper) and "Z" not in l])          # its helpers went too
+            session.set_part("lenovo_keys", False); a.step(); self.assertNotIn("lenovo_keys", a.running)
+            a.stop(*list(a.running)); self.assertFalse(a.running)
+            b = agent.Agent(False); b.step(); self.assertEqual(list(b.running), ["auto_close"]); b.stop("auto_close")      # another laptop
 
 
 class Desk(LegionBase):

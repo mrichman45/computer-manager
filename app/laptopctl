@@ -20,8 +20,8 @@
         rtx_audio      sound through a monitor on the RTX (on keeps the RTX awake)
         keyboard_filter  no double letters from worn keys on connected keyboards
         lenovo_keys    what Fn+R, Fn+N... do, and the pop-ups for them
-        legion_power   legion-system: CPU speed, fans, power cap and RTX for each power mode
-        legion_session legion-session: headset switching, Steam's GPU, update reminder
+        legion_power   CPU speed, fans, power cap and RTX for each power mode
+        legion_session headset switching, Steam's GPU, update reminder
         keyboard_light the keyboard's lighting
   laptopctl light [next|prev|LOOK]                      Legion: list the keyboard's looks, or pick one
   laptopctl light edit LOOK SETTING=VALUE...            effect, color, color2, speed, brightness, reactive,
@@ -42,7 +42,7 @@
   laptopctl tuning LIMIT NUMBER|normal                  one limit (the names are in `laptopctl tuning`)
   laptopctl tuning curve LEVEL x10 | curve normal       fan levels 1-10 for the ten temperature steps
   laptopctl tuning clocks CORE MEMORY | clocks off      extra MHz for the RTX
-  laptopctl automation [SCRIPT NAME VALUE]              Legion: settings of legion-system, -power and -session
+  laptopctl automation [NAME VALUE]                     Legion: what each power mode does, battery saving, headsets, Steam
   laptopctl leftovers | clean cache|orphans|flatpak     what updates left behind | remove it
   laptopctl updated                                     you updated another way: tell the update reminders
   laptopctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
@@ -71,12 +71,9 @@ NAMES = {"power_limits": "Lenovo's power limits", "fan_full": "Fans at full spee
          "keyboard_light": "Keyboard lighting", "fn_left": "Fn key on the left", "speaker_tuning": "Speaker tuning",
          "auto_close": "Auto close"}
 TUNING = f"{os.environ.get('LAPTOP_CONTROL_HOME', os.path.expanduser('~'))}/.local/bin/msi-speaker-tuning"    # Checkup's step speaker-tuning
-LIGHT_UNIT = "laptop-control-light.service"
-FN_UNIT, OLD_FN = "laptop-control-fn.service", "legion-fn.service"
-SESSION_UNIT = "legion-session.service"
-SESSION_KEYS = {"lenovo_keys": (FN_UNIT, "graphical-session.target"), "legion_session": (SESSION_UNIT, "default.target"),
-                "keyboard_light": (LIGHT_UNIT, "graphical-session.target")}
-ANYWHERE = {"auto_close": ("laptop-control-autoclose.service", "graphical-session.target")}      # not only on a Legion
+OLD_FN, OLD_SESSION = "legion-fn.service", "legion-session.service"        # Checkup's own copies
+SESSION_KEYS = ("lenovo_keys", "legion_session", "keyboard_light")           # they run in your session (session.py)
+ANYWHERE = ("auto_close",)                                                   # that one not only on a Legion
 GPU_TOOLS = ("gpu-run", "game-gpu", "steam-gpu", "gpu-app")     # menu entries, Steam and Heroic use them in ~/.local/bin
 HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
 USER_UNITS = f"{HOME}/.config/systemd/user"
@@ -151,9 +148,19 @@ def user_systemctl(*args):
 
 def session_switch(st, key):
     """These run in your own session, so this command looks after them, not the root service."""
-    unit, target = {**SESSION_KEYS, **ANYWHERE}[key]
+    import session
     legion = key in ANYWHERE or bool(st.get("laptop", {}).get("legion"))
-    return {"available": legion, "on": os.path.lexists(f"{USER_UNITS}/{target}.wants/{unit}") if legion else None}
+    return {"available": legion, "on": session.load()[key] if legion else None}
+
+
+def set_part(key, on):
+    """Returns a problem, or "". The service looks at the setting within 2 seconds."""
+    import session
+    try:
+        session.set_part(key, on)
+    except OSError as e:
+        return str(e)
+    return user_systemctl("start", session.UNIT) if on else ""
 
 
 def status():
@@ -192,7 +199,7 @@ def set_session_switch(key, on):
         return st
     if key not in ANYWHERE and not st["laptop"]["legion"]:
         return {"ok": False, "error": "this only works on a Legion"}
-    problem = user_systemctl("enable" if on else "disable", "--now", {**SESSION_KEYS, **ANYWHERE}[key][0])
+    problem = set_part(key, on)
     return {"ok": not problem, "error": problem} if problem else {"ok": True}
 
 
@@ -209,7 +216,7 @@ def transfer_session():
     import moves
     bin_, lib = f"{HOME}/.local/bin", f"{LIB}/legion"
     state = f"{HOME}/.local/state/laptop-control"
-    script, unit = f"{bin_}/legion-session", f"{USER_UNITS}/{SESSION_UNIT}"
+    script, unit = f"{bin_}/legion-session", f"{USER_UNITS}/{OLD_SESSION}"
     done = f"{state}/session-transferred"
     first = not os.path.exists(done)
     os.makedirs(state, exist_ok=True)
@@ -240,7 +247,7 @@ def transfer_session():
         with open(f"{state}/legion-session.diff", "w") as f:
             f.write(diff + "\n")
         return f"legion-session on this laptop has code this version doesn't, so it was left as it is. The differences are in {state}/legion-session.diff"
-    was_on = session_switch({"laptop": {"legion": True}}, "legion_session")["on"]
+    was_on = os.path.lexists(f"{USER_UNITS}/default.target.wants/{OLD_SESSION}")
     if kept:
         conf = f"{HOME}/.config/laptop-control/legion-session.conf"
         os.makedirs(os.path.dirname(conf), exist_ok=True)
@@ -248,14 +255,14 @@ def transfer_session():
         with open(conf, "w") as f:
             f.write(new)
     if old:
-        user_systemctl("disable", "--now", SESSION_UNIT)
+        user_systemctl("disable", "--now", OLD_SESSION)
         for p in old:
             os.unlink(p)
     user_systemctl("daemon-reload")
     if (old and was_on) or (first and not old):
-        problem = user_systemctl("enable", "--now", SESSION_UNIT)
+        problem = set_part("legion_session", True)
         if problem:
-            return "legion-session didn't start: " + problem
+            return "the session automation didn't start: " + problem
     with open(done, "w"):
         pass
     return ""
@@ -295,7 +302,6 @@ def transfer_light():
         if look:
             lighting.replace(lighting.CURRENT, look + "\n")
     user_systemctl("daemon-reload")
-    user_systemctl("try-restart", SESSION_UNIT)          # until now it started keyfx again whenever that stopped
     user_systemctl("stop", "keyfx.service", "openrgb-server.service")
     remove_widget(KEYFX_WIDGET)
     for f in old:
@@ -305,7 +311,7 @@ def transfer_light():
         elif os.path.lexists(p):
             os.unlink(p)
     if first and "KEYBOARD=no" not in text_of(f"{HOME}/.config/laptop-control/legion-session.conf").split():
-        problem = user_systemctl("enable", "--now", LIGHT_UNIT)
+        problem = set_part("keyboard_light", True)
         if problem:
             return "the keyboard lighting didn't start: " + problem
     with open(done, "w"):
@@ -475,30 +481,26 @@ def tune(a, as_json):
 def automate(a, as_json):
     """The settings of the Legion's scripts"""
     import automation
-    lib = f"{LIB}/legion"
-
     def work():
         if not status().get("laptop", {}).get("legion"):
             raise ValueError("this only works on a Legion")
-        if len(a) == 3:
-            script, name, word = a
-            row = automation.entry(script, name)
+        if len(a) == 2:
+            name, word = a
+            group, row = automation.entry(name)
             if not row:
                 raise ValueError("there's no such setting")
             value = {"on": True, "yes": True, "off": False, "no": False}.get(word) if row[1] == automation.YES else float(word)
-            if script == "legion-session":
-                automation.write(automation.conf(script), automation.new_text(script, name, value, lib))
-                if session_switch({"laptop": {"legion": True}}, "legion_session")["on"]:
-                    user_systemctl("restart", SESSION_UNIT)
+            if group == "session":                       # its service notices the change and restarts that part
+                automation.write(automation.SESSION_CONF, automation.new_text(name, value))
             else:
-                r = ask({"cmd": "script", "script": script, "name": name, "value": value}, timeout=60)
+                r = ask({"cmd": "automation", "name": name, "value": value}, timeout=60)
                 if not r.get("ok"):
                     raise ValueError(r.get("error", "no reason given"))
         elif a:
             raise ValueError("see laptopctl --help")
-        return {"settings": automation.shown(lib)}
+        return {"settings": automation.shown()}
     return answer(as_json, work, lambda r: "\n".join(
-        f"{x['script']:<15}{x['name']:<15}{('on' if x['value'] else 'off') if x['kind'] == automation.YES else str(x['value']) + ' ' + x['kind']:<9}{x['label']}" for x in r["settings"]))
+        f"{x['name']:<15}{('on' if x['value'] else 'off') if x['kind'] == automation.YES else str(x['value']) + ' ' + x['kind']:<9}{x['label']}" for x in r["settings"]))
 
 
 def show_info(as_json):
@@ -579,7 +581,7 @@ def transfer():
         os.unlink(f"{USER_UNITS}/{OLD_FN}")
     user_systemctl("daemon-reload")
     if fn_on or (first and not had_fn):
-        problem = user_systemctl("enable", "--now", FN_UNIT)
+        problem = set_part("lenovo_keys", True)
         if problem:
             problems.append("the Lenovo keys didn't start: " + problem)
     remove_widget(OLD_WIDGET)
@@ -590,7 +592,7 @@ def transfer():
         print("Not moved:", p, file=sys.stderr)
     if problems:
         return 1
-    print("Done. Laptop Control now runs everything the Legion needs: legion-system, legion-session, the GPU tools, the camera\n"
+    print("Done. Laptop Control now runs everything the Legion needs: power modes, headsets, the GPU tools, the camera\n"
           "switch, RTX HDMI audio, the keyboard filter, the Lenovo keys and the keyboard lighting.")
     extra = unneeded()
     if extra:

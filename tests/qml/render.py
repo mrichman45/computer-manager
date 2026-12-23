@@ -140,6 +140,7 @@ MSI_NO_DRIVER = dict(MSI, driver={"legion": False, "ideapad": False, "msi": Fals
                      switches=off, sensors={"cpu_temp": 58, "gpu_temp": None, "fans": []})
 sys.path.insert(0, os.path.join(ROOT, "app"))
 os.environ["LAPTOP_CONTROL_ROOT"] = os.environ["LAPTOP_CONTROL_HOME"] = "/nonexistent"
+os.environ["LAPTOP_CONTROL_LIB"] = os.path.join(ROOT, "app")
 import automation
 TUNING = {"ok": True, "available": True, "custom": True, "rtx_awake": False, "cpu_watts": 120,
           "settings": {"on": True, "values": {"cpu_long": 140, "gpu_boost": 25}, "curve": [1, 1, 2, 3, 4, 6, 7, 8, 10, 10], "clocks": {"core": 120, "mem": 500}, "clocks_on": True, "stopped": False},
@@ -176,7 +177,7 @@ class Harness(QObject):
         if cmd.startswith("laptopctl tuning"):
             return json.dumps(TUNING)
         if cmd.startswith("laptopctl automation"):
-            return json.dumps({"ok": True, "settings": automation.shown(os.path.join(ROOT, "app/legion"))})
+            return json.dumps({"ok": True, "settings": automation.shown()})
         if cmd == "laptopctl self --json":
             return json.dumps({"ok": True, "installed": "0.9.3", "latest": "0.10.0", "available": True, "changes": ["Tuning for the Legion (0.10.0)"]})
         if cmd == "laptopctl leftovers --json":

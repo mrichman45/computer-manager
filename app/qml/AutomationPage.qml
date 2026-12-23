@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as QQC2
 
-// The Legion's three scripts and their settings
+// What the Legion does by itself, and its settings
 Sheet {
     id: page
     title: "Automation"
@@ -12,12 +12,12 @@ Sheet {
     property string working: ""
     function took(r) { working = ""; problem = r.ok ? "" : r.error; if (r.ok) settings = r.settings; else look(true) }
     function look(quiet) { app.query("automation", function (r) { if (r.ok) page.settings = r.settings; else if (!quiet) page.problem = r.error }) }
-    function set(x, word) { working = x.name; app.query("automation " + x.script + " " + x.name + " " + word, took) }
-    function of(script) { return settings.filter(function (x) { return x.script === script }) }
+    function set(x, word) { working = x.name; app.query("automation " + x.name + " " + word, took) }
+    function of(group) { return settings.filter(function (x) { return x.group === group }) }
     onVisibleChanged: if (visible) look()
     component Settings: Repeater {
-        property string script
-        model: page.of(script)
+        property string group
+        model: page.of(group)
         delegate: ColumnLayout {
             id: row
             required property var modelData
@@ -52,16 +52,16 @@ Sheet {
     Card {
         title: "Power modes"
         SwitchLine { key: "legion_power"; name: "Power automation"; about: "Sets the CPU's speed and power, the fans and the RTX for each power mode, on the charger and on battery." }
-        Settings { script: "legion-system" }
+        Settings { group: "modes" }
     }
     Card {
         title: "On battery"
         note: "Used while “Save power on battery” is on."
-        Settings { script: "legion-power" }
+        Settings { group: "battery" }
     }
     Card {
         title: "Sound, Steam and reminders"
         SwitchLine { key: "legion_session"; name: "Session automation"; about: "Switches sound to a headset when it connects, keeps Steam on the right GPU and reminds you of updates." }
-        Settings { script: "legion-session" }
+        Settings { group: "session" }
     }
 }

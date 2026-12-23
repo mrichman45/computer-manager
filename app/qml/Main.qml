@@ -161,7 +161,7 @@ QQC2.ApplicationWindow {
         { key: "macro", label: "Macro keys", icon: "media-record-symbolic", show: !!st.macros, find: "macro number pad record" },
         { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history firmware bios laptop control version leftovers orphans cache" },
         { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor hardware test scan checkup fans chart" },
-        { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-power legion-session headset services speed cap fan boost battery saving steam" },
+        { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-session headset services speed cap fan boost battery saving steam" },
         { key: "details", label: "Device details", icon: "help-about-symbolic", show: true, find: "serial number bios model processor memory kernel version" }
     ]
     readonly property bool slim: width < 900 || folded

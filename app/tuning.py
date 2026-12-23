@@ -1,6 +1,6 @@
 """The Legion's own tuning: power limits, a fan curve and the RTX's clocks. laptopctld runs it.
 
-Limits and curve belong to Custom mode. In the other modes legion-system and the firmware decide, so the two never set
+Limits and curve belong to Custom mode. In the other modes power.py and the firmware decide, so the two never set
 the same thing. The driver (legion_laptop) keeps every power limit inside the range the firmware gives for the mode, and
 what it made of a value is read back and shown.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# legion-session: one user background service for the Legion Pro 7
+# legion-session: run by Laptop Control in your session (it was a service of its own until 0.11.0)
 #   1. Headset audio (Bluetooth or USB): switch sound and mic to the headset when it
 #      connects, back to the speakers and built-in mic when it disconnects, and wake
 #      the speaker amps on the way back

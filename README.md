@@ -18,11 +18,11 @@ there is one, and the kernel's `ideapad_acpi`. It never wakes the RTX just to re
 | USB charging while off | `VPC2004:00/usb_charging` |
 | Graphics mode, hybrid or RTX only (after a restart) | `PNP0C09:00/gsync` |
 
-Overclocking and power limits of your own are left out on purpose: on the Legion, `legion-system` manages those.
+On the Legion it also has power limits, a fan curve and RTX clocks of your own (Tuning).
 
 **On the V14 G5 IRL**, which has no Legion driver or RTX, the power mode comes from the kernel's `platform_profile`, and
 only the settings its drivers offer are shown. Changing the mode also sets KDE's power profile to match (on the Legion,
-`legion-system` does that). Other Lenovo laptops work the same way.
+the power automation does that). Other Lenovo laptops work the same way.
 
 **Lenovo's power limits (V14 G5 only).** A power mode there only raises a flag. On Windows, Intel's software reads it and
 sets the CPU's power from Lenovo's table in the BIOS. The service does that itself (`app/limits.py`, nothing to install),
@@ -65,19 +65,19 @@ These came from the Legion guide in stability-tester and only work on a Legion; 
 | Setting | What runs |
 |---|---|
 | Camera | `legion/webcam` blocks the camera's USB device; a udev rule keeps it off after a restart |
-| RTX HDMI audio | `legion/rtx-hdmi-audio`; `legion-system`'s automatic switching still works alongside it |
+| RTX HDMI audio | `legion/rtx-hdmi-audio`; the automatic switching still works alongside it |
 | Keyboard filter | `laptop-control-debounce.service` (root, no network); options in `/var/lib/laptop-control/debounce.json` |
-| Lenovo keys | `laptop-control-fn.service` in your own session |
-| Keyboard lighting | `laptop-control-light.service` in your own session (`legion/keyboard-light`) |
-| Power automation | `legion-system.service` (root), with `legion/legion-power`: CPU speed and power cap, fans and RTX for each power mode |
-| Session automation | `legion-session.service` in your own session: headsets, Steam's GPU, update reminder |
+| Lenovo keys | `legion/legion-fn`, in your own session |
+| Keyboard lighting | `legion/keyboard-light`, in your own session |
+| Power automation | `power.py`, inside `laptop-control.service`: CPU speed and power cap, fans and RTX for each power mode |
+| Session automation | `legion/legion-session`, in your own session: headsets, Steam's GPU, update reminder |
 
 `gpu-run`, `game-gpu`, `steam-gpu` and `gpu-app` are links in `~/.local/bin`, so menu entries, Steam and Heroic find them
 where they always were.
 
 **Your own values** for these scripts go in files that updates don't touch, with the names from the top of each script:
-`/etc/laptop-control/legion-system.conf`, `/etc/laptop-control/legion-power.conf` and
-`~/.config/laptop-control/legion-session.conf`. For example `RED_PL1=130`; then restart the service.
+`/etc/laptop-control/automation.conf` and
+`~/.config/laptop-control/legion-session.conf`. For example `RED_PL1=130`; then restart the service. The Automation page changes the same files.
 
 `laptopctl transfer` takes over from the copies Checkup installed. It keeps their settings and puts a backup of the old
 files in `/var/lib/laptop-control/` and `~/.local/state/laptop-control/`. A script whose code you changed is left alone, and
@@ -90,7 +90,7 @@ System update, Diagnostics, Automation and Device details. Search finds a settin
 
 | Page | New in 0.9.0 |
 |---|---|
-| Performance | processor speed and load, memory, drives; **Auto close** closes the apps you tick when a Steam game starts (`laptop-control-autoclose.service`, in your session) |
+| Performance | processor speed and load, memory, drives; **Auto close** closes the apps you tick when a Steam game starts (in your session) |
 | Power | charge in Wh, wear, charge cycles, time left |
 | Display | refresh rate and adaptive refresh rate, through KDE's `kscreen-doctor` |
 | Lighting | a picture of the keyboard: click keys to give them their own color |
@@ -98,7 +98,7 @@ System update, Diagnostics, Automation and Device details. Search finds a settin
 | System update | waiting updates (`checkupdates`), history, and an Install button that runs the updater you have in Konsole: Cachy-Update or Arch-Update, else paru, yay, pikaur or pacman. None is required. Updating here also settles the reminders of Cachy-Update, KDE's update icon and the weekly reminder (`laptopctl updated` does that by hand). Then it asks about what's left over: old package files, packages nothing needs, unused Flatpak parts, a restart (`laptopctl leftovers`, `laptopctl clean ...`) |
 | Laptop Control's own version | on the System update page: looks at GitHub and installs with `makepkg -si`; firmware updates from fwupd are listed there too |
 | Tuning | Legion, in Custom mode: CPU and RTX power limits, temperature limits and a fan curve. RTX clocks in every mode; a crash switches them off |
-| Automation | Legion: the settings of `legion-system`, `legion-power` and `legion-session` |
+| Automation | Legion: what each power mode does, battery saving, headsets, Steam and reminders |
 | Diagnostics | temperatures, fans and load over the last five minutes; opens Checkup for hardware tests |
 
 **Macro keys:** `laptop-control-macros.service` runs as root, only while there are macros. It doesn't take the keyboard over: it gives only the
@@ -164,7 +164,7 @@ sudo laptopctl remove-vantage
 
 - The firmware of the Legion only allows full-speed fans in Custom mode. Switching them on goes to Custom, and
   switching them off goes back. Fn+Q, another mode or stopping the service also ends it.
-- `legion-system` sets the fan switches again every 30 seconds. The version in stability-tester leaves them alone
+- The power automation sets the fan switches again every 30 seconds. It leaves them alone
   while `/run/laptop-control/fan-full` exists; with an older one, the fans dip for up to 2 seconds each time.
 - Charge limit and rapid charging exclude each other, so turning one on turns the other off.
 

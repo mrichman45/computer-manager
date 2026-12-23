@@ -6,6 +6,6 @@ Operation = Upgrade
 Target = lenovolegionlinux-dkms*
 
 [Action]
-Description = Reloading legion_laptop and restarting legion-system
+Description = Reloading legion_laptop and restarting Laptop Control
 When = PostTransaction
-Exec = /bin/sh -c "grep -qi legion /sys/class/dmi/id/product_version || exit 0; modprobe -r legion_laptop 2>/dev/null; modprobe legion_laptop; systemctl try-restart legion-system"
+Exec = /bin/sh -c "grep -qi legion /sys/class/dmi/id/product_version || exit 0; modprobe -r legion_laptop 2>/dev/null; modprobe legion_laptop; systemctl try-restart laptop-control"

@@ -54,6 +54,14 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   call for it on KWCN, and it would need raw MSR writes.
   `app/automation.py`: the settings of the three Legion scripts, still NAME=value in their .conf files (`moves.py` format).
   `desk.py`: `self_check()`/`self_update()` (git in `~/.local/src/laptop-control`), `firmware()` (fwupd, only on a click, only looks), `.pacnew` list.
+- 0.11.0: no separate services any more (the owner: "weave the custom services into the program and remove them"). `app/power.py`, run by laptopctld every
+  2 s on a Legion, is legion-system + legion-power in Python; the shell scripts are in `tests/old/` and a test compares both in 40 situations. Off =
+  `/var/lib/laptop-control/automation-off`. laptopctld is Type=notify and starts before the login screen, because the RTX must be back by then;
+  it always reports ready. Things that can't run in its sandbox go through systemd-run (`outside()`). `/run/legion-system/hdmi` keeps its path: a udev
+  rule on the Legion touches it. In the session: one service, `laptop-control-session` (linked into graphical-session.target by the package), runs the
+  parts in `session.py` as child processes; on/off in `~/.config/laptop-control/session.json`. `legion-session` is still the owner's shell script,
+  started by it: the audio switching is only proven on his hardware. Still units of their own, started by laptopctld: debounce, macros (they read
+  key presses, so they get no network), gpu, job. Older notes here that name legion-system, laptop-control-fn/-light/-autoclose mean these parts.
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
@@ -61,10 +69,10 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
 
 - **Never wake the RTX to read something.** No nvidia-smi, no PCI config space, never `notify_dgpu`.
 - Power limits, fan curve and RTX clocks are ours since 0.10.0 (the owner lifted his old "no overclocking" rule on 2026-12-23, for the Legion).
-  Custom mode belongs to `tuning.py`; in the other modes `legion-system` (`app/legion/`) owns the power cap, CPU speed
+  Custom mode belongs to `tuning.py`; in the other modes `power.py` owns the power cap, CPU speed
   caps, fan boost and power-profiles-daemon. Never let both set the same thing. `legion-fn` owns the Fn keys' on-screen display.
 - Full-speed fans: KWCN firmware answers EBUSY outside Custom mode. `/run/laptop-control/fan-full` tells
-  `legion-system` to leave the fans alone.
+  `power.py` to leave the fans alone.
 - Not a Legion: `sync_kde()` sets power-profiles-daemon after a mode change, because it didn't follow
   `platform_profile` by itself on the V14 (seen 2026-12-22 with 0.2.0).
 - V14 (83HD) `power_limits`: `app/limits.py` reads the BIOS's DPTF data vault and holds PL1/PL2 (intel-rapl-mmio) and the
@@ -86,6 +94,8 @@ while it's there.
 
 MSI GF75 (0.8.0): nothing yet, only a simulated msi-ec. Which side Fn is on from the factory, whether the modes survive a restart, and
 the names of its fans and battery are unknown.
+
+0.11.0: nothing yet on any laptop: the upgrade from 0.9/0.10 (old units stop, switches stay), the RTX at boot and after sleep, the login screen's timing.
 
 0.10.0: nothing on the real Legion yet: which limits exist and their real ranges, whether the curve keeps its temperature steps on the new board,
 whether clocks survive the RTX's sleep, NVML's memory offset scale.

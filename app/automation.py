@@ -1,15 +1,23 @@
-"""The settings of the Legion's three scripts (legion-system, legion-power, legion-session), for the Automation page. They
-stay NAME=value lines in the scripts' own settings files, so changes made by hand and in the app are the same thing."""
+"""The settings of the Legion's automation, for power.py, the headset script and the Automation page. NAME=value lines in two
+files, so changes made by hand and in the app are the same thing: /etc/laptop-control/automation.conf for power modes and
+battery, ~/.config/laptop-control/legion-session.conf for what runs in your session."""
 import os
 from moves import SETTING, settings, value
 
 ROOT = os.environ.get("LAPTOP_CONTROL_ROOT", "")
 HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
-CONF = f"{ROOT}/etc/laptop-control"
+CONF = f"{ROOT}/etc/laptop-control/automation.conf"
+SESSION_CONF = f"{HOME}/.config/laptop-control/legion-session.conf"
+SESSION_SCRIPT = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/legion/legion-session"
+OLD_CONFS = [f"{ROOT}/etc/laptop-control/{n}.conf" for n in ("legion-system", "legion-power")]        # until 0.11.0
+SYSTEM = dict(QUIET_CAP="2200000", BALANCED_CAP="3800000", RED_PL1="125", PERF_BOOST="yes", BOOST_ON="80", BOOST_OFF="75", PERF_FULLSPEED="no",
+              FAN_CONTROL="yes", SYNC_PROFILE="yes", POWERD_ON_AC="yes", DGPU_WAKE="yes", WAKE_ALWAYS="no", HDMI_AUTO="yes", TUNABLES="yes",
+              PCI_RPM="yes", AUDIO_PS="yes", WRITEBACK="yes", NVME_RPM="no", USB_RPM="no", SKIP_DRIVERS="nvidia nvidia_drm",
+              DESKTOP_USER="", USER_UNITS="")
 GHZ, YES = "GHz", "yes"
-# script: [(name, kind, label, explanation, lowest, highest)]; speeds are kHz in the file, GHz here
+# group: [(name, kind, label, explanation, lowest, highest)]; speeds are kHz in the file, GHz here
 TABLE = {
-    "legion-system": [
+    "modes": [
         ("QUIET_CAP", GHZ, "Quiet: CPU speed limit", "Turbo is off in this mode too.", 0.8, 5.4),
         ("BALANCED_CAP", GHZ, "Balanced: CPU speed limit", "", 0.8, 5.4),
         ("RED_PL1", "W", "Performance: CPU power", "Kept at least this high on the charger, because the laptop's own value is low. 0 leaves it alone.", 0, 157),
@@ -24,14 +32,14 @@ TABLE = {
         ("HDMI_AUTO", YES, "RTX HDMI audio follows a plugged-in display", "", None, None),
         ("TUNABLES", YES, "Save power on battery", "The switches below.", None, None),
     ],
-    "legion-power": [
+    "battery": [
         ("PCI_RPM", YES, "Let idle devices sleep", "The one that saves the most.", None, None),
         ("AUDIO_PS", YES, "Let the sound chip sleep", "Switch it off if sound starts with a pop.", None, None),
         ("WRITEBACK", YES, "Write to the drive less often", "", None, None),
         ("NVME_RPM", YES, "Let the drives sleep deeper", "Some Samsung drives have had trouble with this.", None, None),
         ("USB_RPM", YES, "Let USB devices sleep", "Can cost you the first key press.", None, None),
     ],
-    "legion-session": [
+    "session": [
         ("AUTO_CALL", YES, "Headset call mode", "When Discord or Zoom uses the microphone.", None, None),
         ("AUTO_HDMI", YES, "Sound follows the TV", "", None, None),
         ("STEAM_WATCH", YES, "Steam on the right graphics card", "Restarts Steam when the charger changes and no game runs.", None, None),
@@ -42,10 +50,6 @@ TABLE = {
 }
 
 
-def conf(script):
-    return f"{HOME}/.config/laptop-control/{script}.conf" if script == "legion-session" else f"{CONF}/{script}.conf"
-
-
 def text(path):
     try:
         with open(path) as f:
@@ -54,25 +58,38 @@ def text(path):
         return ""
 
 
-def current(script, folder):
-    """{name: value as text}: the script's own, with the settings file on top"""
-    now = {k: value(v) for k, v in settings(text(f"{folder}/{script}")).items()}
-    for line in text(conf(script)).splitlines():
-        m = SETTING.match(line.strip())
-        if m:
-            now[m[1]] = value(m[2])
-    return now
+def values(content):
+    return {m[1]: value(m[2]) for m in (SETTING.match(l.strip()) for l in content.splitlines()) if m}
 
 
-def shown(folder):
-    """[{"script", "name", "kind", "label", "about", "low", "high", "value", "normal"}] for the app"""
+def normal(group):
+    return {k: value(v) for k, v in settings(text(SESSION_SCRIPT)).items()} if group == "session" else SYSTEM
+
+
+def current(group):
+    """{name: value as text}: the normal ones, with the settings file on top"""
+    return {**normal(group), **values(text(SESSION_CONF if group == "session" else CONF))}
+
+
+def take_over():
+    """The two files of 0.10.0 and older -> one"""
+    old = [p for p in OLD_CONFS if os.path.exists(p)]
+    if old and not os.path.exists(CONF):
+        write(CONF, "".join(text(p).rstrip("\n") + "\n" for p in old))
+    if os.path.exists(CONF):
+        for p in old:
+            os.unlink(p)
+
+
+def shown():
+    """[{"group", "name", "kind", "label", "about", "low", "high", "value", "normal"}] for the app"""
     out = []
-    for script, rows in TABLE.items():
-        now, normal = current(script, folder), {k: value(v) for k, v in settings(text(f"{folder}/{script}")).items()}
+    for group, rows in TABLE.items():
+        now, usual = current(group), normal(group)
         for name, kind, label, about, low, high in rows:
             if name in now:
-                out.append(dict(script=script, name=name, kind=kind, label=label, about=about, low=low, high=high,
-                                value=out_of_file(kind, now[name]), normal=out_of_file(kind, normal.get(name, now[name]))))
+                out.append(dict(group=group, name=name, kind=kind, label=label, about=about, low=low, high=high,
+                                value=out_of_file(kind, now[name]), normal=out_of_file(kind, usual.get(name, now[name]))))
     return out
 
 
@@ -85,13 +102,14 @@ def out_of_file(kind, v):
         return None
 
 
-def entry(script, name):
-    return next((r for r in TABLE.get(script, []) if r[0] == name), None)
+def entry(name):
+    """(group, row) of a setting"""
+    return next(((g, r) for g, rows in TABLE.items() for r in rows if r[0] == name), (None, None))
 
 
-def new_text(script, name, new, folder):
+def new_text(name, new):
     """The settings file with one value changed; everything else in it stays. ValueError with a sentence if it can't be."""
-    row = entry(script, name)
+    group, row = entry(name)
     if not row:
         raise ValueError("there's no such setting")
     _, kind, label, _, low, high = row
@@ -104,12 +122,12 @@ def new_text(script, name, new, folder):
             raise ValueError(f"{label} goes from {low} to {high} {kind}")
         word = str(round(new * 10) * 100000 if kind == GHZ else int(new))
     if name in ("BOOST_ON", "BOOST_OFF"):
-        both = {**current(script, folder), name: word}
+        both = {**current(group), name: word}
         if int(both["BOOST_OFF"]) >= int(both["BOOST_ON"]):
             raise ValueError("the fans have to go back to normal at a lower temperature than they speed up at")
     if name == "RED_PL1" and 0 < new < 55:
         raise ValueError("less than 55 W makes no sense here; 0 leaves it alone")
-    had = text(conf(script)) or "# Your settings, read after the script's own. Same names as at the top of the script.\n"
+    had = text(SESSION_CONF if group == "session" else CONF) or "# Your settings, on top of Laptop Control's own.\n"
     keep = [l for l in had.splitlines() if not ((m := SETTING.match(l.strip())) and m[1] == name)]
     return "\n".join(keep + [f"{name}={word}"]) + "\n"
 

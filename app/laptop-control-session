@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""laptop-control-session: the one user service of Laptop Control. Runs the parts that are switched on (session.py), each as a
+process of its own, so a mistake in one can't stop another. Looks at the settings every 2 seconds; standard library only."""
+import os, signal, subprocess, sys, time
+sys.path.insert(0, os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control"))
+sys.dont_write_bytecode = True
+import session
+from hw import Laptop
+
+SYSTEMCTL = os.environ.get("LAPTOP_CONTROL_SYSTEMCTL", "/usr/bin/systemctl")
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def stamp(path):
+    try:
+        return os.stat(path).st_mtime_ns if path else None
+    except OSError:
+        return None
+
+
+def take_over():
+    """From the separate services of 0.10.0 and older: keep what was on, stop them, remove their links."""
+    old = [k for k in session.PARTS if os.path.lexists(session.old_link(k)) and not session.own_copy(k)]
+    if old:
+        session.save(session.load())
+        subprocess.run([SYSTEMCTL, "--user", "stop", *(session.OLD[k][1] for k in old)], capture_output=True)
+        for k in old:
+            os.unlink(session.old_link(k))
+        subprocess.run([SYSTEMCTL, "--user", "daemon-reload"], capture_output=True)
+        log("took over:", ", ".join(session.OLD[k][1] for k in old))
+
+
+class Agent:
+    def __init__(self, legion):
+        self.legion, self.running, self.wait, self.fails = legion, {}, {}, {}
+
+    def start(self, key):
+        cmd, _, _, conf = session.PARTS[key]
+        try:
+            p = subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL)       # its own group: some have helpers
+        except OSError as e:
+            log(key, "didn't start:", e)
+            self.wait[key] = time.monotonic() + 60
+            return
+        self.running[key] = (p, stamp(conf), time.monotonic())
+        log(key, "started")
+
+    def stop(self, *keys):
+        going = [self.running.pop(k)[0] for k in keys if k in self.running]
+        for p in going:
+            self.signal(p, signal.SIGTERM)
+        end = time.monotonic() + 5
+        for p in going:
+            try:
+                p.wait(max(0.1, end - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass
+            self.signal(p, signal.SIGKILL)               # helpers it left behind
+            p.wait()
+
+    @staticmethod
+    def signal(p, sig):
+        try:
+            os.killpg(p.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def step(self):
+        settings, now = session.load(), time.monotonic()
+        for key, (_, legion_only, always, conf) in session.PARTS.items():
+            want = settings[key] and (self.legion or not legion_only)
+            have = self.running.get(key)
+            if have and have[0].poll() is not None:
+                code, ran = have[0].returncode, now - have[2]
+                self.signal(have[0], signal.SIGKILL)
+                del self.running[key]
+                have = None
+                self.fails[key] = 0 if ran > 60 else self.fails.get(key, 0) + 1
+                self.wait[key] = float("inf") if code == 0 and not always else now + (60 if self.fails[key] >= 5 else 5)
+                log(key, "ended", f"({code})")
+            if have and (not want or stamp(conf) != have[1]):
+                self.stop(key)
+                log(key, "stopped" if not want else "restarts with its new settings")
+                have = None
+            if not want:
+                self.wait.pop(key, None)
+            elif not have and now >= self.wait.get(key, 0):
+                self.start(key)
+
+
+def main():
+    def end(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, end)
+    take_over()
+    agent = Agent(Laptop().is_legion())
+    try:
+        while True:
+            agent.step()
+            time.sleep(2)
+    finally:
+        agent.stop(*list(agent.running))
+
+
+if __name__ == "__main__":
+    main()
