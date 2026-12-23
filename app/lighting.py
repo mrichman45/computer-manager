@@ -1,14 +1,14 @@
-"""Keyboard lighting (Legion only): the looks and their settings file, shared by laptopctl and legion/keyboard-light.
+"""Keyboard lighting (Legion only): the looks and their settings file, shared by computerctl and legion/keyboard-light.
 
-~/.config/laptop-control/keyboard.toml   the looks (it was keyfx's config.toml, same format)
-~/.config/laptop-control/keyboard-look   the look that's picked
+~/.config/computer-manager/keyboard.toml   the looks (it was keyfx's config.toml, same format)
+~/.config/computer-manager/keyboard-look   the look that's picked
 Standard library only."""
 import json, os, re, subprocess, tomllib
 
-HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
-DIR = f"{HOME}/.config/laptop-control"
+HOME = os.environ.get("COMPUTER_MANAGER_HOME", os.path.expanduser("~"))
+DIR = f"{HOME}/.config/computer-manager"
 CONFIG, CURRENT = f"{DIR}/keyboard.toml", f"{DIR}/keyboard-look"
-STATE = os.environ.get("XDG_RUNTIME_DIR", "/tmp") + "/laptop-control-light.json"      # written by keyboard-light
+STATE = os.environ.get("XDG_RUNTIME_DIR", "/tmp") + "/computer-manager-light.json"      # written by keyboard-light
 
 EFFECTS = {"wave": "Wave", "breathing": "Breathing", "rainbow": "Rainbow", "colorshift": "Color shift",
            "static": "Static", "visualizer": "Music visualizer", "off": "Off"}
@@ -21,7 +21,7 @@ DEFAULT_CYCLE = ["auto", "wave", "breathing", "rainbow", "colorshift", "static",
 LIMITS = {"speed": (0.1, 4.0), "brightness": (0.05, 1.0), "fade": (0.1, 5.0)}
 
 DEFAULT_CONFIG = """\
-# Keyboard lighting, for Laptop Control. Changed in the app, or here: the keyboard follows within 2 seconds.
+# Keyboard lighting, for Computer Manager. Changed in the app, or here: the keyboard follows within 2 seconds.
 #
 # effect: static | breathing | wave | colorshift | rainbow | visualizer | off
 # color / color2: "#rrggbb" (breathing fades between them)   speed: 1.0 = normal   brightness: 0.0 - 1.0
@@ -55,7 +55,7 @@ reactive_color = "#ffd000"
 [cycle]
 looks = ["auto", "wave", "breathing", "rainbow", "colorshift", "static", "visualizer", "off"]
 
-# next-look | prev-look | app (Laptop Control) | overview | calculator | off | "command:..."
+# next-look | prev-look | app (Computer Manager) | overview | calculator | off | "command:..."
 # Fn+F12 is a Calculator key, which Plasma opens by itself.
 [fn]
 space = "next-look"
@@ -88,7 +88,7 @@ def toml_key(k):
 
 
 def toml_dump(data):
-    out = ["# Keyboard lighting, written by Laptop Control. You can edit it by hand too."]
+    out = ["# Keyboard lighting, written by Computer Manager. You can edit it by hand too."]
     top = {k: v for k, v in data.items() if not isinstance(v, dict)}
     out += [f"{toml_key(k)} = {toml_value(v)}" for k, v in top.items()]
 
@@ -278,7 +278,7 @@ def delete(name):
 
 
 def overview():
-    """For `laptopctl status`: the looks with their settings, the picked one, and what keyboard-light says."""
+    """For `computerctl status`: the looks with their settings, the picked one, and what keyboard-light says."""
     try:
         with open(STATE) as f:
             now = json.load(f)

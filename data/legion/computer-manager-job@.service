@@ -1,0 +1,7 @@
+[Unit]
+Description=Computer Manager: %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/computer-manager/computer-manager-job %i
+TimeoutStartSec=60

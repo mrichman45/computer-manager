@@ -1,0 +1,12 @@
+[Unit]
+Description=MSI speaker tuning: on for the built-in speakers, off for headphones
+After=pipewire-pulse.service wireplumber.service
+Wants=pipewire-pulse.service
+
+[Service]
+ExecStart=%h/.local/bin/msi-speaker-tuning watch
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

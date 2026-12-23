@@ -6,7 +6,7 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as P5Support
 
-// Laptop Control panel widget: the power mode, and in the popup the four modes, temperatures and fans, and a button
+// Computer Manager panel widget: the power mode, and in the popup the four modes, temperatures and fans, and a button
 // for the app (app/qml/Main.qml). Closed, it only reads the kernel's power mode; the full status is asked for while
 // the popup is open.
 PlasmoidItem {
@@ -40,11 +40,11 @@ PlasmoidItem {
         return parts.join(" · ")
     }
     function openApp() {
-        exec.run("(kstart --application laptop-control || laptop-control) >/dev/null 2>&1 &")
+        exec.run("(kstart --application computer-manager || computer-manager) >/dev/null 2>&1 &")
         root.expanded = false
     }
 
-    readonly property string statusCmd: "laptopctl status --json"
+    readonly property string statusCmd: "computerctl status --json"
     readonly property string modeCmd: "cat /sys/devices/platform/msi-ec/shift_mode /sys/firmware/acpi/platform_profile 2>/dev/null | head -n 1"
     P5Support.DataSource {
         id: exec
@@ -56,14 +56,14 @@ PlasmoidItem {
             if (source === root.modeCmd) {
                 root.mode = root.profiles[String(out).trim()] || ""
             } else if (source === root.statusCmd) {
-                try { root.st = JSON.parse(out) } catch (e) { root.st = { service: "not running", error: "laptopctl didn't answer" } }
+                try { root.st = JSON.parse(out) } catch (e) { root.st = { service: "not running", error: "computerctl didn't answer" } }
                 if (root.st.mode) root.mode = root.st.mode
                 root.tick++
-            } else if (source.indexOf("laptopctl ") === 0) {
+            } else if (source.indexOf("computerctl ") === 0) {
                 root.busy = false
                 var r = null
                 try { r = JSON.parse(out) } catch (e) { }
-                root.error = r && r.ok ? "" : "Not changed: " + (r && r.error ? r.error : "laptopctl didn't answer")
+                root.error = r && r.ok ? "" : "Not changed: " + (r && r.error ? r.error : "computerctl didn't answer")
                 exec.run(root.statusCmd)
             }
         }
@@ -82,7 +82,7 @@ PlasmoidItem {
     Plasmoid.icon: "computer-laptop"
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     toolTipMainText: modeInfo.label + " mode"
-    toolTipSubText: "Middle-click to open Laptop Control"
+    toolTipSubText: "Middle-click to open Computer Manager"
 
     // --- panel icon: the dot is the power button's colour in this mode
     compactRepresentation: MouseArea {
@@ -109,7 +109,7 @@ PlasmoidItem {
         Layout.minimumWidth: Kirigami.Units.gridUnit * 18
         spacing: Kirigami.Units.largeSpacing
 
-        Kirigami.Heading { level: 3; text: root.running ? "Power mode" : "Laptop Control isn't running" }
+        Kirigami.Heading { level: 3; text: root.running ? "Power mode" : "Computer Manager isn't running" }
         PlasmaComponents.Label {
             visible: !root.running && !!root.st.error
             Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.8
@@ -136,7 +136,7 @@ PlasmoidItem {
                         if (checked) return
                         root.busy = true
                         root.error = ""
-                        exec.run("laptopctl mode " + modelData.key + " --json")
+                        exec.run("computerctl mode " + modelData.key + " --json")
                     }
                     Connections {
                         target: root
@@ -164,7 +164,7 @@ PlasmoidItem {
             onClicked: {
                 root.busy = true
                 root.error = ""
-                exec.run("laptopctl set camera " + (cam.on ? "off" : "on") + " --json")
+                exec.run("computerctl set camera " + (cam.on ? "off" : "on") + " --json")
             }
         }
         PlasmaComponents.Button {
@@ -177,7 +177,7 @@ PlasmoidItem {
             onClicked: {
                 root.busy = true
                 root.error = ""
-                exec.run("laptopctl light next --json")
+                exec.run("computerctl light next --json")
             }
         }
         PlasmaComponents.Label {
@@ -188,7 +188,7 @@ PlasmoidItem {
         }
         PlasmaComponents.Button {
             Layout.alignment: Qt.AlignRight
-            text: "Open Laptop Control"
+            text: "Open Computer Manager"
             icon.name: "configure"
             onClicked: root.openApp()
         }

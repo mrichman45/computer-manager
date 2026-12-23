@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""gpu-tuning: sets the RTX's extra clock speed from Laptop Control's settings, once, through the NVIDIA driver's own library
-(libnvidia-ml, part of the driver). Started by laptopctld, and only does something while the card is already awake."""
+"""gpu-tuning: sets the RTX's extra clock speed from Computer Manager's settings, once, through the NVIDIA driver's own library
+(libnvidia-ml, part of the driver). Started by computerctld, and only does something while the card is already awake."""
 import ctypes, glob, json, os, sys
-STATE = os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control")
-RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
-SYS = os.environ.get("LAPTOP_CONTROL_SYS", "/sys")
+STATE = os.environ.get("COMPUTER_MANAGER_STATE", "/var/lib/computer-manager")
+RUN = os.environ.get("COMPUTER_MANAGER_RUN", "/run/computer-manager")
+SYS = os.environ.get("COMPUTER_MANAGER_SYS", "/sys")
 CORE, MEMORY, P0 = 0, 2, 0
 
 

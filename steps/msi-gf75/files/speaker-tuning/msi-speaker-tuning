@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# msi-speaker-tuning: MSI's speaker correction, on for the built-in speakers only.
+#   msi-speaker-tuning on | off | status      your choice, remembered
+#   msi-speaker-tuning watch                  what the background service runs
+# The headphone jack shares the sound card with the speakers, so this watches which of the two is playing.
+SINK="alsa_output.pci-0000_00_1f.3.analog-stereo"
+OFF="${XDG_STATE_HOME:-$HOME/.local/state}/msi-speakers/off"      # present = you switched it off
+
+node_id() { pw-dump 2>/dev/null | jq -r '[.[] | select(.info.props["node.name"]? == "msi_speakers") | .id][0] // empty'; }
+port() { pactl --format=json list sinks 2>/dev/null | jq -r --arg s "$SINK" '.[] | select(.name == $s) | .active_port // ""'; }
+want() { [[ ! -e $OFF && $(port) == *speaker* ]] && echo on || echo off; }
+
+last=
+apply() {                      # only touches PipeWire when something changed: each change relinks the sound
+  local id w dis
+  id=$(node_id); [[ -n $id ]] || { last=; return 1; }
+  w=$(want)
+  [[ "$id $w" == "$last" ]] && return 0
+  [[ $w == on ]] && dis=false || dis=true
+  pw-metadata -n filters "$id" filter.smart.disabled "$dis" Spa:String:JSON >/dev/null 2>&1 && last="$id $w"
+}
+
+case "${1:-status}" in
+  on)  rm -f "$OFF"; apply && echo "Speaker tuning: $(want)" ;;
+  off) mkdir -p "${OFF%/*}"; touch "$OFF"; apply && echo "Speaker tuning: off" ;;
+  status)
+    if [[ -z $(node_id) ]]; then echo "not loaded"; exit 1; fi
+    p=$(port)
+    if [[ -e $OFF ]]; then echo "off (your choice)"; elif [[ $(want) == on ]]; then echo "on (built-in speakers)"
+    else echo "waiting (now playing through ${p:-another device})"; fi ;;
+  watch)
+    trap 'id=$(node_id); [[ -n $id ]] && pw-metadata -n filters "$id" filter.smart.disabled true Spa:String:JSON >/dev/null 2>&1; exit 0' TERM INT
+    for _ in {1..20}; do apply && break; sleep 0.5; done
+    while read -r line; do
+      [[ $line == *"on sink #"* || $line == *"on card #"* ]] && apply
+    done < <(pactl subscribe) ;;          # ends when sound restarts; systemd then starts it again
+  *) echo "use: msi-speaker-tuning on | off | status"; exit 2 ;;
+esac

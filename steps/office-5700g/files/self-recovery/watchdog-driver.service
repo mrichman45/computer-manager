@@ -1,0 +1,11 @@
+[Unit]
+Description=Load the watchdog, so a frozen computer restarts itself
+# CachyOS blacklists sp5100_tco. A blacklist only stops automatic loading, so it's loaded by name here.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/modprobe sp5100_tco
+
+[Install]
+WantedBy=multi-user.target

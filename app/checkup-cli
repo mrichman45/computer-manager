@@ -1,0 +1,3 @@
+#!/bin/sh
+# Checkup's old command; the same things are in computerctl now
+exec computerctl "$@"

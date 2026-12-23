@@ -1,0 +1,31 @@
+# Catgirl Downloader, the KDE (Qt + Kirigami) version from Nyarch Linux.
+# Upstream only ships a Flatpak build script; this builds it as a normal package.
+# Update later: run makepkg -si again in this folder (it pulls the newest code).
+pkgname=catgirldownloaderqt-git
+pkgver=r0
+pkgrel=1
+pkgdesc="Browse and save anime-style images from several sources (Nyarch Linux, KDE version)"
+arch=(any)
+url="https://github.com/NyarchLinux/CatgirlDownloaderQT"
+license=(GPL-3.0-or-later)
+depends=(python pyside6 python-requests kirigami qt6-declarative)
+makedepends=(git python-build python-installer python-setuptools python-wheel)
+provides=(catgirldownloaderqt)
+conflicts=(catgirldownloaderqt)
+source=("git+$url.git")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd CatgirlDownloaderQT
+  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cd CatgirlDownloaderQT
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd CatgirlDownloaderQT
+  python -m installer --destdir="$pkgdir" dist/*.whl
+}

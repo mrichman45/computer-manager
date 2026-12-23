@@ -1,5 +1,6 @@
-*.pkg.tar.zst
 __pycache__/
+*.pyc
+*.pkg.tar.*
 *.tmp
 pkg/
 src/

@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Get this laptop's speaker correction out of MSI's own Nahimic download, as a WAV file PipeWire can use.
+
+MSI tuned the speakers of each model by measuring them. The result is a list of numbers (a 2048-point filter)
+inside the Nahimic installer. This reads the one for this laptop; nothing from the installer is run.
+
+    msi-speaker-ir                     look in ~/Downloads for ad_Nahimic3RestoreExe*.zip (or the .exe)
+    msi-speaker-ir FILE                use this download
+    msi-speaker-ir FILE --model NAME   for another model, e.g. "GF75 Thin 10SCXR"
+"""
+import argparse, array, base64, glob, os, re, struct, subprocess, sys, tempfile
+from pathlib import Path
+
+OUT = Path.home() / ".local/share/msi-speakers/speakers.wav"
+RATE = 48000
+
+
+def die(msg):
+    sys.exit(f"msi-speaker-ir: {msg}")
+
+
+def unpack(archive, into):
+    into.mkdir(parents=True)
+    r = subprocess.run(["7z", "x", "-y", "-bd", f"-o{into}", "--", str(archive)], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.PIPE, text=True)
+    return r.returncode == 0
+
+
+def is_cab(path):
+    with open(path, "rb") as f:
+        return f.read(4) == b"MSCF"
+
+
+def find_settings(download, tmp):
+    """download (.zip or .exe) -> the folder of per-laptop settings files."""
+    exe = download
+    if download.suffix.lower() == ".zip":
+        unpack(download, tmp / "zip")
+        exes = [p for p in (tmp / "zip").rglob("*") if p.suffix.lower() == ".exe" and p.is_file()]
+        if not exes:
+            die(f"no installer inside {download.name}")
+        exe = max(exes, key=lambda p: p.stat().st_size)
+    unpack(exe, tmp / "exe")
+    for n, cab in enumerate(p for p in (tmp / "exe").rglob("*") if p.is_file() and not p.is_symlink()):
+        if is_cab(cab) and unpack(cab, tmp / f"cab{n}"):
+            if any((tmp / f"cab{n}").rglob("*-InternalSpeakers.nsx")):
+                return tmp / f"cab{n}"
+    die(f"no speaker settings inside {download.name}. It should be MSI's Nahimic 3 download.")
+
+
+def read_filter(text, side):
+    m = re.search(rf"<kNhSet_DeviceOptimizationFilter{side}>\s*<Value>([^<]*)</Value>", text)
+    raw = base64.b64decode(m.group(1)) if m else b""
+    if len(raw) < 64 or len(raw) % 4:
+        die("the speaker filter in this download isn't in the expected format")
+    taps = array.array("f", raw)
+    if sys.byteorder == "big":
+        taps.byteswap()
+    # a broken filter could be painfully loud: refuse anything that isn't a plausible one
+    if not all(abs(t) < 8 for t in taps) or not 0.5 < sum(map(abs, taps)) < 32:
+        die("the speaker filter in this download has impossible values")
+    return taps
+
+
+def write_wav(path, left, right):
+    """32-bit float stereo WAV."""
+    data = b"".join(struct.pack("<ff", a, b) for a, b in zip(left, right))
+    head = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 3, 2, RATE,
+                       RATE * 8, 8, 32, b"data", len(data))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(head + data)
+    tmp.replace(path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("file", nargs="?")
+    ap.add_argument("--model")
+    ap.add_argument("--out", type=Path, default=OUT)
+    a = ap.parse_args()
+    if a.file:
+        download = Path(a.file).expanduser()
+    else:
+        found = sorted(glob.glob(str(Path.home() / "Downloads/*Nahimic3Restore*.zip"))
+                       + glob.glob(str(Path.home() / "Downloads/*Nahimic3Restore*.exe")), key=os.path.getmtime)
+        if not found:
+            die("put MSI's Nahimic download (ad_Nahimic3RestoreExe....zip) in your Downloads folder first")
+        download = Path(found[-1])
+    if not download.is_file():
+        die(f"{download} doesn't exist")
+    model = a.model or Path("/sys/class/dmi/id/product_name").read_text().strip()
+    with tempfile.TemporaryDirectory() as t:
+        folder = find_settings(download, Path(t))
+        for f in sorted(folder.rglob("*-InternalSpeakers.nsx")):
+            text = f.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r"<SystemProductName>\s*<Value>([^<]*)</Value>", text)
+            if m and m.group(1).strip().lower() == model.lower():
+                left, right = read_filter(text, "FL"), read_filter(text, "FR")
+                if len(left) != len(right):
+                    die("the left and right filters don't match in length")
+                write_wav(a.out, left, right)
+                print(f"{model}: {len(left)}-point speaker filter saved to {a.out}")
+                return
+    die(f'this download has no speaker settings for "{model}"')
+
+
+main()

@@ -18,7 +18,7 @@ Sheet {
     property string cleaning: ""
     property string cleanProblem: ""
     readonly property var asked: questions.filter(function (q) { return kept.indexOf(q.key) < 0 })
-    property var own: null                   // Laptop Control's own version
+    property var own: null                   // Computer Manager's own version
     property string ownProblem: ""
     property var firmware: null
     property string firmwareState: ""
@@ -123,7 +123,7 @@ Sheet {
         }
     }
     Card {
-        title: "Laptop Control"
+        title: "Computer Manager"
         note: page.ownProblem !== "" ? page.ownProblem : !page.own ? "Looking for a newer version…"
               : page.own.available ? "Version " + page.own.latest + " is ready. You have " + page.own.installed + "." : "Version " + page.own.installed + " is the newest."
         Repeater {
@@ -132,8 +132,8 @@ Sheet {
         }
         RowLayout {
             Pill { text: "Check again"; onClicked: { page.own = null; page.lookOwn() } }
-            Pill { visible: !!page.own && page.own.available; strong: true; text: "Update Laptop Control"
-                onClicked: app.query("self update", function (r) { page.ownProblem = r.ok ? "Updating in Konsole. Reopen Laptop Control when it's done." : r.error }) }
+            Pill { visible: !!page.own && page.own.available; strong: true; text: "Update Computer Manager"
+                onClicked: app.query("self update", function (r) { page.ownProblem = r.ok ? "Updating in Konsole. Reopen Computer Manager when it's done." : r.error }) }
         }
     }
     Card {

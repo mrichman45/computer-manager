@@ -21,7 +21,7 @@ same character twice within milliseconds.
 
 If this stops or crashes, the kernel hands the keyboards back and they type unfiltered.
 It never records what is typed: the log only gets totals per key, hourly and on SIGUSR1.
-Runs as root (laptop-control-debounce.service), without network access. Standard library only.
+Runs as root (computer-manager-debounce.service), without network access. Standard library only.
 Usage: key-debounce [--config FILE] [--ms 45] [--key KEY=MS]... [--builtin] [--skip NAME]...
   --key B=125   a longer limit for one badly worn letter. Repeats between --ms and this are too slow
                 to be surely a bounce, so the spelling decides (hunspell's dictionaries, any language
@@ -435,7 +435,7 @@ class Keyboard(threading.Thread):
 
 def main():
     args = sys.argv[1:]
-    if args[:1] == ["--config"] and len(args) > 1:       # Laptop Control keeps the options in a file (a JSON list)
+    if args[:1] == ["--config"] and len(args) > 1:       # Computer Manager keeps the options in a file (a JSON list)
         try:
             with open(args[1]) as f:
                 args = [str(x) for x in json.load(f)] + args[2:]

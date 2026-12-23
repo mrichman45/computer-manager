@@ -1,0 +1,14 @@
+[Unit]
+Description=Computer Manager: set the RTX's clocks once (started by Computer Manager while the card is awake)
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/grep -qi legion /sys/class/dmi/id/product_version
+ExecStart=/usr/bin/python3 /usr/lib/computer-manager/legion/gpu-tuning
+TimeoutStartSec=30
+PrivateNetwork=yes
+ProtectSystem=strict
+ReadWritePaths=/run/computer-manager
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

@@ -21,8 +21,7 @@ Sheet {
     }
     Card {
         title: "Hardware tests"
-        note: app.hasCheckup ? "Checkup tests the processor, memory, graphics and drives, and keeps the results."
-                             : "Checkup does these: memory, processor, graphics and drives. It isn't installed on this laptop."
-        Pill { visible: app.hasCheckup; strong: true; text: "Open Checkup"; onClicked: app.query("checkup", function (r) { if (!r.ok) app.error = r.error }) }
+        note: "The stability test puts the processor, memory, graphics and drives to work and says if anything is wrong."
+        Pill { text: "Open the stability test"; onClicked: app.page = "test" }
     }
 }

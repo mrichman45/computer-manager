@@ -1,0 +1,78 @@
+# Until 1.0.0 this was Laptop Control, and Checkup was a package of its own. pacman removes those before this runs, and
+# their own script switches the services off, so what was on is worked out here and switched on again.
+was_running() {        # did the old package's service stop in the last few minutes?
+  journalctl -q -o cat -n 1 --since "-10 min" UNIT="$1" MESSAGE_ID=9d1aaa27d60140bd96365438aad20286 2>/dev/null | grep -q .
+}
+# everything in $1 that isn't in $2 yet
+move_folder() {
+  [ -d "$1" ] && [ ! -L "$1" ] || return 0
+  mkdir -p "$2"
+  for f in "$1"/* "$1"/.[!.]*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    [ -e "$2/${f##*/}" ] || mv "$f" "$2/"
+  done
+  rmdir "$1" 2>/dev/null || echo ">> Some files stayed in $1, because $2 already had them"
+}
+# run a command as everybody who is logged in: as_users ARGS... (of systemctl --user)
+as_users() {
+  for run in /run/user/[1-9]*; do
+    [ -S "$run/bus" ] && [ "${run##*/}" -ge 1000 ] || continue
+    who=$(id -nu "${run##*/}" 2>/dev/null) || continue
+    runuser -u "$who" -- env XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="unix:path=$run/bus" systemctl --user "$@" 2>/dev/null || true
+  done
+}
+reload_rules() {
+  udevadm control --reload 2>/dev/null || true
+}
+post_install() {
+  if [ -d /var/lib/laptop-control ] || [ -d /etc/laptop-control ]; then
+    echo ">> Moving Laptop Control's settings"
+    systemctl stop laptop-control.service laptop-control-debounce.service laptop-control-macros.service 2>/dev/null || true
+    as_users stop laptop-control-session.service
+    macros=no; filter=no
+    if [ -L /etc/systemd/system/multi-user.target.wants/laptop-control-macros.service ]; then
+      macros=yes
+      rm -f /etc/systemd/system/multi-user.target.wants/laptop-control-macros.service
+    fi
+    if [ -L /etc/systemd/system/multi-user.target.wants/laptop-control-debounce.service ] || was_running laptop-control-debounce.service; then
+      filter=yes
+    fi
+    rm -f /etc/systemd/system/multi-user.target.wants/laptop-control.service /etc/systemd/system/multi-user.target.wants/laptop-control-debounce.service
+    move_folder /var/lib/laptop-control /var/lib/computer-manager
+    move_folder /etc/laptop-control /etc/computer-manager
+    move_folder /run/laptop-control /run/computer-manager      # Lenovo's own power limits from before, among others
+    reload_rules
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable --now computer-manager.service || true
+    [ "$macros" = no ] || systemctl enable --now computer-manager-macros.service || true
+    if [ "$filter" = yes ]; then
+      systemctl enable --now computer-manager-debounce.service || true
+    elif [ -e /var/lib/computer-manager/debounce.json ]; then
+      echo ">> The keyboard filter is off. If it was on before:  computerctl set keyboard_filter on"
+    fi
+    as_users daemon-reload
+    as_users restart computer-manager-session.service
+    echo ">> Laptop Control is called Computer Manager now, and Checkup is part of it. Your settings came along."
+    echo ">> If you pinned either one to the panel, pin Computer Manager instead. The panel widget stays where it is."
+    return 0
+  fi
+  echo ">> Turn the service on:  sudo systemctl enable --now computer-manager.service"
+  echo ">> Open Computer Manager from the app menu; My setup applies this computer's guide"
+  echo ">> Panel icon: right-click the panel > Add Widgets > Computer Manager"
+  if [ -e /usr/lib/vantage/daemon/vantaged.py ]; then
+    echo ">> Remove the old Lenovo Vantage and its GPU patch:  sudo computerctl remove-vantage"
+  fi
+}
+post_upgrade() {
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl try-restart computer-manager.service 2>/dev/null || true
+  systemctl try-restart computer-manager-debounce.service 2>/dev/null || true
+  # the parts in your session are one service; start it where somebody is logged in
+  as_users daemon-reload
+  as_users restart computer-manager-session.service
+}
+pre_remove() {
+  systemctl disable --now computer-manager-debounce.service 2>/dev/null || true
+  systemctl disable --now computer-manager-macros.service 2>/dev/null || true
+  systemctl disable --now computer-manager.service 2>/dev/null || true
+}

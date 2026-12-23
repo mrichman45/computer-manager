@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Computer Manager
+GenericName=Computer settings and setup
+Comment=Power modes, fans, battery and keyboard; set up this computer from its guide, test its hardware, install updates
+Exec=computer-manager
+Icon=computer
+Categories=Settings;HardwareSettings;System;
+Keywords=laptop control;checkup;lenovo;legion;msi;vantage;fan;power mode;battery;conservation;rapid charge;overdrive;fn lock;touchpad;hybrid;gpu;stability;stress;test;setup;guide;fix;temperature;
+Terminal=false

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""auto-close: when a Steam game starts, closes the apps chosen in Laptop Control (Performance, Auto Close).
-A user service (laptop-control-autoclose.service). Looks every 3 seconds; standard library only."""
+"""auto-close: when a Steam game starts, closes the apps chosen in Computer Manager (Performance, Auto Close).
+A user service (computer-manager-autoclose.service). Looks every 3 seconds; standard library only."""
 import os, sys, time
-sys.path.insert(0, os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control"))
+sys.path.insert(0, os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager"))
 sys.dont_write_bytecode = True
 import desk, games
 
@@ -14,7 +14,7 @@ def step(before):
         closed = desk.close_apps()
         print(f"game {game} started, closed: {', '.join(closed) or 'nothing'}", flush=True)
         if closed:
-            desk.run("notify-send", "-a", "Laptop Control", "-i", "applications-games", "Closed for the game", ", ".join(map(desk.pretty, closed)))
+            desk.run("notify-send", "-a", "Computer Manager", "-i", "applications-games", "Closed for the game", ", ".join(map(desk.pretty, closed)))
     return game
 
 

@@ -1,0 +1,336 @@
+{
+  "_help": "Laptop profiles (no personal details: laptops are recognised by hardware; a manual choice is saved only on the laptop, in ~/.config/computer-manager/setup.json). 'checks' = the guide's fixes for this laptop (checkup/checks.py), applied by 'Set up this laptop'. 'health' = extra tests that a fix actually works (checkup/health.py); the profile test runs these plus every other item in 'checks'. 'limits' = temperatures in \u00b0C above which the stability test warns. 'guide' = this laptop's guide. 'kernel' = the one kernel package this laptop should have (optional). 'name' = your own name for this computer, set with Rename\u2026 in Computer Manager (optional; public once synced).",
+  "lenovo-i7": {
+    "label": "Lenovo V14 G5 (i7-13620H)",
+    "guide": "guides/lenovo-i7.md",
+    "cpu": [
+      "13620H"
+    ],
+    "product": [
+      "83HD"
+    ],
+    "checks": [
+      "updates",
+      "reboot",
+      "kernel",
+      "secure-boot",
+      "camera",
+      "webcam-page",
+      "webcam-service",
+      "fastfetch",
+      "vlc",
+      "ntfsprogs",
+      "windows-drive",
+      "usb-automount",
+      "dns"
+    ],
+    "health": [
+      "nvidia",
+      "wifi",
+      "camera",
+      "webcam-service",
+      "vlc",
+      "fastfetch",
+      "windows-drive"
+    ],
+    "limits": {
+      "cpu": 100,
+      "gpu": 87
+    },
+    "steps": "steps/lenovo-i7",
+    "kernel": "linux-cachyos-lts",
+    "extras": {
+      "groups": [
+        "nopasswdlogin"
+      ],
+      "packages": [
+        "bup",
+        "cups-browsed",
+        "discover",
+        "github-cli",
+        "kup",
+        "packagekit-qt6",
+        "print-manager",
+        "sddm-kcm"
+      ],
+      "services": [
+        "cups-browsed.service",
+        "lenovo-power.service"
+      ]
+    }
+  },
+  "legion-i9": {
+    "label": "Lenovo Legion i9",
+    "guide": "guides/legion-i9.md",
+    "cpu": [
+      "i9-"
+    ],
+    "product": [
+      "legion"
+    ],
+    "checks": [
+      "updates",
+      "reboot",
+      "kernel",
+      "speakers",
+      "legion-services",
+      "nvidia",
+      "secure-boot",
+      "terminal",
+      "konsole",
+      "shelly",
+      "usb-automount",
+      "camera",
+      "webcam-page",
+      "webcam-service",
+      "er-save-manager",
+      "dns"
+    ],
+    "health": [
+      "nvidia",
+      "speakers",
+      "legion-services",
+      "wifi",
+      "camera",
+      "webcam-service"
+    ],
+    "limits": {
+      "cpu": 95,
+      "gpu": 87
+    },
+    "kernel": "linux-cachyos-lts",
+    "extras": {
+      "aur": [
+        "android-sdk-cmdline-tools-latest",
+        "android-studio",
+        "anydesk-bin",
+        "catgirldownloaderqt-git",
+        "cndrvcups-lb-bin",
+        "galaxybudsclient-bin",
+        "kando-bin",
+        "kde-material-you-colors",
+        "lenovo-logo-changer",
+        "libsoup",
+        "makemkv-libaacs",
+        "nordvpn-gui",
+        "nyarch-customize-kde",
+        "open-wallpaper-engine",
+        "pagewright",
+        "pcsx2",
+        "pear-desktop-bin",
+        "plasma-splash-nyarch",
+        "plymouth-theme-nyarch-logo",
+        "rpcs3-bin",
+        "ttf-ms-win11-auto",
+        "ttf-ms-win11-auto-japanese",
+        "ttf-ms-win11-auto-korean",
+        "ttf-ms-win11-auto-other",
+        "ttf-ms-win11-auto-sea",
+        "ttf-ms-win11-auto-thai",
+        "ttf-ms-win11-auto-zh_cn",
+        "ttf-ms-win11-auto-zh_tw",
+        "waywallen",
+        "whatauri-git"
+      ],
+      "packages": [
+        "bup",
+        "catgirldownloaderqt-git",
+        "chntpw",
+        "claude-desktop",
+        "cups-browsed",
+        "dolphin-plugins",
+        "elisa",
+        "espeak-ng",
+        "etcher-bin",
+        "extra-cmake-modules",
+        "fcitx5",
+        "fcitx5-configtool",
+        "fcitx5-gtk",
+        "fcitx5-mozc",
+        "fcitx5-qt",
+        "fuse2",
+        "gamescope-session-cachyos",
+        "github-cli",
+        "gst-plugin-va",
+        "gst-plugins-base",
+        "gst-plugins-good",
+        "guvcview",
+        "handbrake",
+        "httpdirfs",
+        "intel-media-driver",
+        "jdk17-openjdk",
+        "komikku",
+        "kup",
+        "lenovolegionlinux-dkms",
+        "lib32-gamemode",
+        "lib32-vulkan-intel",
+        "libreoffice-fresh-sdk",
+        "libxml2-legacy",
+        "mingw-w64-gcc",
+        "nodejs",
+        "noise-suppression-for-voice",
+        "npm",
+        "nvme-cli",
+        "nvtop",
+        "nyancat",
+        "obs-studio",
+        "okular",
+        "papirus-icon-theme",
+        "plasma-disks",
+        "plasma-splash-nyarch",
+        "powertop",
+        "print-manager",
+        "python-build",
+        "python-installer",
+        "qbittorrent",
+        "qogir-icon-theme",
+        "qpdf",
+        "rustup",
+        "s-tui",
+        "sane-airscan",
+        "skanpage",
+        "solaar",
+        "speech-dispatcher",
+        "turbostat",
+        "udftools",
+        "vivaldi",
+        "vlc-gui-qt",
+        "vpl-gpu-rt",
+        "vulkan-intel",
+        "wit"
+      ],
+      "remove": [
+        "alsa-tools",
+        "noisetorch"
+      ],
+      "services": [
+        "cups-browsed.service",
+        "computer-manager.service"
+      ],
+      "user_services": [],
+      "groups": [
+        "nopasswdlogin"
+      ],
+      "flatpaks": [
+        "info.cemu.Cemu",
+        "org.vinegarhq.Sober"
+      ],
+      "notes": [
+        "network-share-cifs"
+      ],
+      "note_text": {
+        "network-share-cifs": "A Windows/Samba network share (`<network-share>`) is mounted at boot from /etc/fstab (at `<mount-point>`). Recreate it by hand after a reinstall; it needs the share's address and password."
+      }
+    },
+    "steps": "steps/legion-i9"
+  },
+  "msi-gf75": {
+    "label": "MSI GF75 Thin",
+    "guide": "guides/msi-gf75.md",
+    "cpu": [],
+    "product": [
+      "gf75"
+    ],
+    "checks": [
+      "updates",
+      "nvidia",
+      "reboot",
+      "secure-boot",
+      "usb-automount",
+      "dns"
+    ],
+    "health": [
+      "nvidia",
+      "wifi"
+    ],
+    "limits": {
+      "cpu": 95,
+      "gpu": 87
+    },
+    "steps": "steps/msi-gf75"
+  },
+  "hp-17": {
+    "label": "HP Laptop 17 (Celeron N4120)",
+    "guide": "guides/hp-17.md",
+    "cpu": [
+      "N4120"
+    ],
+    "product": [
+      "17-cn0"
+    ],
+    "checks": [
+      "updates",
+      "reboot",
+      "kernel",
+      "secure-boot",
+      "vlc",
+      "usb-automount",
+      "camera",
+      "webcam-page",
+      "webcam-service",
+      "dns"
+    ],
+    "health": [
+      "wifi",
+      "vlc",
+      "camera",
+      "webcam-service"
+    ],
+    "limits": {
+      "cpu": 95,
+      "gpu": 90
+    },
+    "steps": "steps/hp-17",
+    "kernel": "linux-cachyos-lts"
+  },
+  "desktop-4600g": {
+    "label": "Custom desktop (Ryzen 5 4600G)",
+    "guide": "guides/desktop-4600g.md",
+    "cpu": [
+      "4600G"
+    ],
+    "product": [
+      "A520I AC"
+    ],
+    "checks": [
+      "updates",
+      "reboot",
+      "kernel",
+      "secure-boot",
+      "ntfsprogs",
+      "dns"
+    ],
+    "health": [],
+    "limits": {
+      "cpu": 90,
+      "gpu": 90
+    },
+    "steps": "steps/desktop-4600g",
+    "kernel": "linux-cachyos-lts"
+  },
+  "office-5700g": {
+    "label": "Office desktop (Ryzen 7 5700G)",
+    "guide": "guides/office-5700g.md",
+    "cpu": [
+      "5700G"
+    ],
+    "product": [
+      "B550M-ITX/ac"
+    ],
+    "checks": [
+      "updates",
+      "reboot",
+      "kernel",
+      "secure-boot",
+      "ntfsprogs",
+      "dns"
+    ],
+    "health": [],
+    "limits": {
+      "cpu": 90,
+      "gpu": 90
+    },
+    "steps": "steps/office-5700g",
+    "kernel": "linux-cachyos-lts"
+  }
+}

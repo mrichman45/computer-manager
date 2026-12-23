@@ -1,6 +1,6 @@
 import QtQuick
 
-// One of laptopctl's on/off settings
+// One of computerctl's on/off settings
 Line {
     id: row
     property string key

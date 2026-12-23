@@ -4,11 +4,11 @@ import QtQuick.Controls.Basic as QQC2
 import QtQuick.Dialogs as Dialogs
 import org.kde.plasma.plasma5support as P5Support
 
-// Laptop Control: the settings app. It only runs `laptopctl`. It asks for the status every 2 s while its window is
+// Computer Manager: the settings app. It only runs `computerctl`. It asks for the status every 2 s while its window is
 // showing, and not at all while it's minimised or closed. The other files here use this window as `app`.
 QQC2.ApplicationWindow {
     id: app
-    title: "Laptop Control"
+    title: "Computer Manager"
     width: 1280
     height: 860
     minimumWidth: 620
@@ -49,13 +49,13 @@ QQC2.ApplicationWindow {
     readonly property var graphics: st.graphics || ({ available: false })
     readonly property var sensors: st.sensors || ({ fans: [] })
     readonly property var battery: st.battery || ({})
+    readonly property bool hasBattery: battery.percent !== null && battery.percent !== undefined
     readonly property var cpu: st.cpu || ({})
     readonly property var memory: st.memory || ({ used: 0, total: 0 })
     property var drives: []              // these three are only replaced when they change, so lists aren't rebuilt every 2 s
     property var device: []
     readonly property var noLight: ({ looks: [], current: "auto", now: {}, error: "" })
     property var light: noLight
-    property bool hasCheckup: false
     property real load: 0                // of the processor, 0 to 1
     property var history: []             // for the charts
     readonly property int historyMax: 150
@@ -93,20 +93,20 @@ QQC2.ApplicationWindow {
     function change(what, args) {
         busy = what
         error = ""
-        exec.connectSource("laptopctl " + args + " --json")
+        exec.connectSource("computerctl " + args + " --json")
     }
     function query(args, done) {
-        var w = waiting, cmd = "laptopctl " + args + " --json"
+        var w = waiting, cmd = "computerctl " + args + " --json"
         w[cmd] = done
         waiting = w
         exec.connectSource(cmd)
     }
     function refresh() { exec.connectSource(statusCmd) }
-    readonly property string statusCmd: "laptopctl status --json"
+    readonly property string statusCmd: "computerctl status --json"
     function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
     function took(r) {
         var old = st.cpu
-        st = r || { service: "not running", error: "laptopctl didn't answer" }
+        st = r || { service: "not running", error: "computerctl didn't answer" }
         if (old && st.cpu && st.cpu.total > old.total) load = (st.cpu.busy - old.busy) / (st.cpu.total - old.total)
         if (!same(st.light || noLight, light)) light = st.light || noLight
         if (!same(st.drives || [], drives)) drives = st.drives || []
@@ -114,7 +114,7 @@ QQC2.ApplicationWindow {
             var fans = sensors.fans || []
             history = history.concat([{ cpu: sensors.cpu_temp, gpu: sensors.gpu_temp, fan1: fans[0] ? fans[0].rpm : null, fan2: fans[1] ? fans[1].rpm : null,
                                         load: old ? load * 100 : null }]).slice(-historyMax)
-            if (!device.length) query("info", function (i) { if (i.ok) { app.device = i.device; app.hasCheckup = i.checkup } })
+            if (!device.length) query("info", function (i) { if (i.ok) { app.device = i.device } })
         }
         tick++
     }
@@ -130,11 +130,11 @@ QQC2.ApplicationWindow {
             var done = app.waiting[source]
             if (done) {
                 delete app.waiting[source]
-                done(r || { ok: false, error: "laptopctl didn't answer" })
+                done(r || { ok: false, error: "computerctl didn't answer" })
                 return
             }
             app.busy = ""
-            if (!r || !r.ok) app.error = "Not changed: " + (r && r.error ? r.error : "laptopctl didn't answer")
+            if (!r || !r.ok) app.error = "Not changed: " + (r && r.error ? r.error : "computerctl didn't answer")
             app.refresh()
         }
     }
@@ -145,29 +145,62 @@ QQC2.ApplicationWindow {
         onTriggered: if (app.busy === "") app.refresh()
     }
     TextEdit { id: clip; visible: false }
+    function openGuide(anchor) { page = "guide"; guidePage.jump(anchor) }
     function copy(text) { clip.text = text; clip.selectAll(); clip.copy() }
 
     // ---------- pages ----------
     property string page: "home"
+    readonly property bool alone: ["setup", "test", "guide"].indexOf(page) >= 0      // these work without the service
     readonly property var pages: [
         { key: "home", label: "Home", icon: "go-home-symbolic", show: true, find: "" },
         { key: "performance", label: "Performance", icon: "speedometer", show: true, find: "power mode quiet balanced custom turbo fans full speed cooler boost graphics hybrid discrete rtx overdrive auto close cpu memory power limits" },
         { key: "tuning", label: "Tuning", icon: "configure", show: isLegion && !!st.driver && st.driver.legion === true, find: "overclock fan curve power limit watts pl1 pl2 tau temperature limit gpu clocks core memory tgp dynamic boost" },
-        { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: true, find: "battery health cycles charge limit conservation rapid charging usb charging temperature" },
+        { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: hasBattery || sw("charge_limit").available || sw("usb_charging").available, find: "battery health cycles charge limit conservation rapid charging usb charging temperature" },
         { key: "display", label: "Display", icon: "computer-laptop-symbolic", show: true, find: "screen refresh rate hz adaptive vrr g-sync overdrive" },
         { key: "sound", label: "Sound and camera", icon: "audio-volume-high-symbolic", show: sw("camera").available || sw("rtx_audio").available || sw("speaker_tuning").available, find: "webcam hdmi speaker tuning" },
         { key: "input", label: "Input", icon: "input-keyboard-symbolic", show: true, find: "fn lock windows key touchpad keyboard filter double letters lenovo keys caps lock num lock" },
         { key: "light", label: "Lighting", icon: "draw-brush-symbolic", group: "Keyboard", show: sw("keyboard_light").available || kbdLight.available, find: "keyboard rgb color look effect rainbow wave backlight per key" },
         { key: "macro", label: "Macro keys", icon: "media-record-symbolic", show: !!st.macros, find: "macro number pad record" },
-        { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history firmware bios laptop control version leftovers orphans cache" },
-        { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor hardware test scan checkup fans chart" },
+        { key: "setup", label: "My setup", icon: "run-build", group: "This computer", show: true, find: "checkup guide fixes set up reinstall scan checks apps found" },
+        { key: "test", label: "Stability test", icon: "system-run-symbolic", show: true, find: "checkup stress hardware processor memory ram graphics drives smart temperature" },
+        { key: "guide", label: "Guide", icon: "help-contents-symbolic", show: true, find: "checkup fix log github sync notes how to" },
+        { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history firmware bios computer manager laptop control version leftovers orphans cache" },
+        { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor fans chart" },
         { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-session headset services speed cap fan boost battery saving steam" },
         { key: "details", label: "Device details", icon: "help-about-symbolic", show: true, find: "serial number bios model processor memory kernel version" }
     ]
     readonly property bool slim: width < 900 || folded
     property bool folded: false
 
+    Setup { id: setup }
+    onClosing: function (close) {
+        if (!setup.busy || setup.job.kind === "check" || leaving.sure) { setup.leave(); return }
+        close.accepted = false
+        leaving.open()
+    }
+
     // ---------- questions ----------
+    QQC2.Dialog {
+        id: leaving
+        property bool sure: false
+        readonly property bool testing: !!setup.job && setup.job.kind === "test"
+        parent: QQC2.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(app.width - 80, 480)
+        padding: 20
+        modal: true
+        title: testing ? "Stop the test and close?" : "Close while this is running?"
+        QQC2.Label { width: leaving.availableWidth; wrapMode: Text.Wrap; text: leaving.testing ? "The stability test is still running." : setup.job ? setup.job.title + " goes on without this window until it's done." : "" }
+        footer: Item {
+            implicitHeight: 62
+            RowLayout {
+                anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
+                Pill { text: "Keep open"; onClicked: leaving.close() }
+                Pill { strong: true; text: leaving.testing ? "Stop and close" : "Close"; onClicked: { leaving.sure = true; app.close() } }
+            }
+        }
+    }
+    PlanDialog { id: planDialog }
     property var colorDone: null
     function askColor(now, done) { colorDone = done; colorDialog.selectedColor = now; colorDialog.open() }
     Dialogs.ColorDialog { id: colorDialog; onAccepted: app.colorDone(selectedColor) }
@@ -224,12 +257,12 @@ QQC2.ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 48
                         QQC2.ToolButton {
-                            icon { name: "computer-laptop"; width: 26; height: 26; color: app.accent }
+                            icon { name: "computer"; width: 26; height: 26; color: app.accent }
                             Accessible.name: "Fold the sidebar"
                             background: Rectangle { radius: 8; color: parent.hovered ? "#26282e" : "transparent"; border.width: parent.visualFocus ? 2 : 0; border.color: app.accent }
                             onClicked: app.folded = !app.folded
                         }
-                        QQC2.Label { visible: !app.slim; text: "Laptop Control"; font.bold: true; font.pointSize: 11 }
+                        QQC2.Label { visible: !app.slim; text: "Computer Manager"; font.bold: true; font.pointSize: 11 }
                     }
                     Repeater {
                         model: app.pages
@@ -301,19 +334,19 @@ QQC2.ApplicationWindow {
                     }
                 }
             }
-            Notice { visible: !app.running && app.st.service !== "starting"; text: "Can't reach the Laptop Control service: " + (app.st.error || "") }
+            Notice { visible: !app.running && app.st.service !== "starting"; text: "Can't reach the Computer Manager service, so only My setup, Stability test and Guide work: " + (app.st.error || "") }
             Notice { visible: app.isLegion && !app.st.driver.legion; tone: "#ffc36b"
                 text: "The Legion driver isn't loaded, so most settings are missing. In a terminal: sudo modprobe legion_laptop" }
             Notice { visible: app.isMsi && !app.st.driver.msi; tone: "#ffc36b"
-                text: "The MSI driver isn't running, so most settings are missing. In Checkup, apply “MSI fan, power and battery driver”, then restart." }
+                text: "The MSI driver isn't running, so most settings are missing. On My setup, apply “MSI fan, power and battery driver”, then restart." }
             Notice { visible: app.running && app.st.vantage === true; tone: "#ffc36b"
-                text: "The old Lenovo Vantage is still installed. In a terminal: sudo laptopctl remove-vantage" }
+                text: "The old Lenovo Vantage is still installed. In a terminal: sudo computerctl remove-vantage" }
             Notice { visible: app.error !== ""; text: app.error }
 
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: app.running
+                visible: app.running || app.alone
                 HomePage { anchors.fill: parent; visible: app.page === "home" }
                 PerformancePage { anchors.fill: parent; visible: app.page === "performance" }
                 TuningPage { anchors.fill: parent; visible: app.page === "tuning" }
@@ -323,12 +356,15 @@ QQC2.ApplicationWindow {
                 InputPage { anchors.fill: parent; visible: app.page === "input" }
                 LightingPage { anchors.fill: parent; visible: app.page === "light" }
                 MacroPage { anchors.fill: parent; visible: app.page === "macro" }
+                SetupPage { anchors.fill: parent; visible: app.page === "setup" }
+                TestPage { anchors.fill: parent; visible: app.page === "test" }
+                GuidePage { id: guidePage; anchors.fill: parent; visible: app.page === "guide" }
                 UpdatesPage { anchors.fill: parent; visible: app.page === "updates" }
                 DiagnosticsPage { anchors.fill: parent; visible: app.page === "diagnostics" }
                 AutomationPage { anchors.fill: parent; visible: app.page === "automation" }
                 DetailsPage { anchors.fill: parent; visible: app.page === "details" }
             }
-            Item { Layout.fillHeight: true; visible: !app.running }
+            Item { Layout.fillHeight: true; visible: !app.running && !app.alone }
         }
     }
 }

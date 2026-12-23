@@ -1,0 +1,12 @@
+#!/bin/sh
+# Computer Manager: the settings app. Plain Qt Quick (app/qml), run by Qt's qml runtime. It draws its own dark
+# controls on Qt's Basic style, so it needs no KDE libraries of its own.
+APP="${COMPUTER_MANAGER_QML:-/usr/share/computer-manager/app/Main.qml}"
+export QT_QUICK_CONTROLS_STYLE=Basic
+for qml in qml6 /usr/lib/qt6/bin/qml qml; do
+    if command -v "$qml" >/dev/null 2>&1; then
+        exec "$qml" "$APP" "$@"
+    fi
+done
+echo "computer-manager: Qt's qml runtime wasn't found (it comes with the qt6-declarative package)" >&2
+exit 1

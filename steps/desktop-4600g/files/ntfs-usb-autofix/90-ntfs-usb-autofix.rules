@@ -1,0 +1,3 @@
+# Clear the NTFS "in use" mark Windows leaves on a USB drive pulled out without ejecting,
+# so KDE can open it. USB drives only: internal NTFS drives are left alone.
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_TYPE}=="ntfs", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ntfs-usb-autofix@%k.service"

@@ -2,12 +2,15 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as QQC2
 
-// Lines over the last five minutes
+// Lines over time: the last five minutes, or a list of its own
 ColumnLayout {
     id: chart
     property var lines: []                   // [{name, color, key}]
     property real high: 100
     property string unit
+    property var source: app.history
+    property int span: app.historyMax
+    onSourceChanged: canvas.requestPaint()
     Layout.fillWidth: true
     Row {
         spacing: 16
@@ -26,7 +29,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 170
         onPaint: {
-            var c = getContext("2d"), h = app.history, n = app.historyMax
+            var c = getContext("2d"), h = chart.source, n = chart.span
             c.reset()
             c.font = "11px sans-serif"
             for (var g = 0; g <= 4; g++) {

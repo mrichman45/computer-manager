@@ -3,12 +3,12 @@
     "X-Plasma-API-Minimum-Version": "6.0",
     "KPlugin": {
         "Id": "org.laptopcontrol.widget",
-        "Name": "Laptop Control",
-        "Description": "The laptop's power mode, temperatures and fans; opens the Laptop Control app",
+        "Name": "Computer Manager",
+        "Description": "The laptop's power mode, temperatures and fans; opens the Computer Manager app",
         "Icon": "computer-laptop",
         "Category": "System Information",
         "Version": "1.0",
         "License": "GPL-3.0-or-later",
-        "Authors": [ { "Name": "Laptop Control" } ]
+        "Authors": [ { "Name": "Computer Manager" } ]
     }
 }

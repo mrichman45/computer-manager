@@ -2,7 +2,7 @@
 """keyboard-light: the Legion Pro 7 16IRX8H's per-key lighting, straight to the keyboard over USB. No OpenRGB, no
 keyfx, nothing to install: Python's standard library only.
 
-  keyboard-light run      the lighting (laptop-control-light.service)
+  keyboard-light run      the lighting (computer-manager-light.service)
   keyboard-light check    find the keyboard and say what it answers; changes nothing
   keyboard-light demo     every effect for 4 seconds (switch the lighting off first)
 
@@ -13,13 +13,13 @@ Fn+Up/Down. The other Fn keys are legion-fn's.
 The keyboard is an ITE 048d:c988. Its lighting takes 960-byte feature reports with ID 7. The commands and the table of
 lights come from OpenRGB's LenovoUSBController_Gen7_8 (GPL-2.0-or-later), checked against LenovoLegionToolkit."""
 import array, cmath, colorsys, fcntl, glob, json, math, os, re, select, signal, struct, subprocess, sys, threading, time
-LIB = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control")
+LIB = os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager")
 sys.path.insert(0, LIB)
 sys.dont_write_bytecode = True
 import lighting
 from games import steam_game
 
-SYS, DEV = os.environ.get("LAPTOP_CONTROL_SYS", "/sys"), os.environ.get("LAPTOP_CONTROL_DEV", "/dev")
+SYS, DEV = os.environ.get("COMPUTER_MANAGER_SYS", "/sys"), os.environ.get("COMPUTER_MANAGER_DEV", "/dev")
 FPS = 30
 KEYBOARD = (0x048D, 0xC988)
 
@@ -380,7 +380,7 @@ def fn_action(action, note=""):
         except (OSError, ValueError) as e:
             log("can't change the look:", e)
     elif action in ("app", "launcher"):                  # keyfx's launcher of tiles is gone
-        launch("laptop-control")
+        launch("computer-manager")
     elif action == "overview":
         call("gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", "/component/kwin",
              "--method", "org.kde.kglobalaccel.Component.invokeShortcut", "Overview")
@@ -496,7 +496,7 @@ class Service:
         return "battery" if self.battery and lighting.picked() == "auto" and self.data.get("battery") else ""
 
     def tell(self):
-        """For the app and laptopctl."""
+        """For the app and computerctl."""
         problem = self.error or ("" if self.kb else "can't reach the keyboard's lighting")
         state = {"instead": self.why(), "game": self.game, "error": problem}
         if state != self.state:
@@ -618,7 +618,7 @@ def check():
         print(f"{path}: {len(LIGHTS)} lights, stored profile {kb.profile}, "
               + ("ready for colours from a program" if kb.is_direct() else "showing an effect of its own"))
     except OSError as e:
-        print(f"{path}: {e.strerror}" + (". Run laptopctl transfer, or log in again" if isinstance(e, PermissionError) else ""))
+        print(f"{path}: {e.strerror}" + (". Run computerctl transfer, or log in again" if isinstance(e, PermissionError) else ""))
         return 1
     return 0
 
@@ -644,7 +644,7 @@ def demo():
 
 
 if __name__ == "__main__":
-    if "legion" not in read(os.environ.get("LAPTOP_CONTROL_DMI", "/sys/class/dmi/id/product_version")).lower():
+    if "legion" not in read(os.environ.get("COMPUTER_MANAGER_DMI", "/sys/class/dmi/id/product_version")).lower():
         sys.exit("keyboard-light: this only works on a Legion")
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
     what = sys.argv[1] if len(sys.argv) == 2 else ""

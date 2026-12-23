@@ -29,6 +29,7 @@ Sheet {
         }
         Card {
             title: "Battery"
+            visible: app.hasBattery
             Layout.fillHeight: true
             Layout.preferredWidth: 1
             Ring {
@@ -57,6 +58,7 @@ Sheet {
         columnSpacing: 20; rowSpacing: 20
         Card {
             title: "Quick settings"
+            visible: ["charge_limit", "camera", "touchpad", "fn_lock"].some(function (k) { return app.sw(k).available }) || app.sw("keyboard_light").on === true
             Layout.preferredWidth: 1
             SwitchLine { key: "charge_limit"; name: "Charge limit"; visible: info.available }
             SwitchLine { key: "camera"; name: "Camera"; visible: info.available }
@@ -76,7 +78,7 @@ Sheet {
                 columns: 3
                 rowSpacing: 16
                 Repeater {
-                    model: app.pages.filter(function (p) { return ["light", "macro", "updates", "diagnostics", "power", "performance"].indexOf(p.key) >= 0 && p.show })
+                    model: app.pages.filter(function (p) { return ["light", "macro", "updates", "setup", "test", "diagnostics", "power", "performance"].indexOf(p.key) >= 0 && p.show })
                     delegate: QQC2.AbstractButton {
                         id: tile
                         required property var modelData

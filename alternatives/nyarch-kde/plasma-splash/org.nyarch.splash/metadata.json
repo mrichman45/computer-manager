@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [ { "Name": "Computer Manager (stability-tester)" } ],
+        "Description": "Nyarch-style login splash: the Nyarch logo cycling faces above a scrolling loading bar",
+        "Id": "org.nyarch.splash",
+        "License": "GPL-3.0-only",
+        "Name": "Nyarch (login splash only, use under Splash Screen)",
+        "Version": "1.0"
+    }
+}

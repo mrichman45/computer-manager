@@ -1,0 +1,11 @@
+# The Legion driver was updated: load the new one. Laptops without that driver never trigger this.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = lenovolegionlinux-dkms*
+
+[Action]
+Description = Reloading legion_laptop and restarting Computer Manager
+When = PostTransaction
+Exec = /bin/sh -c "grep -qi legion /sys/class/dmi/id/product_version || exit 0; modprobe -r legion_laptop 2>/dev/null; modprobe legion_laptop; systemctl try-restart computer-manager"

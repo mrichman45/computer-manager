@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Update Computer
+Comment=Install updates (a restore point is saved first)
+Exec=cachy-update
+Icon=system-software-update
+Terminal=true
+Categories=System;

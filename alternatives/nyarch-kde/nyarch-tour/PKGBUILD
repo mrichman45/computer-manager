@@ -1,0 +1,33 @@
+# Nyarch Tour, KDE version (Kirigami), from Nyarch Linux: a walkthrough of Nyarch's features.
+# Pinned to the commit that was reviewed; its one system button opens Timeshift, which this
+# laptop doesn't use (snapper does the snapshots). Build from this folder with: makepkg -si
+pkgname=nyarchtourqt
+_commit=cb8262e878369fbf62ade65d9bd222dfa4d4b9b1
+pkgver=0.1.0.r6.gcb8262e
+pkgrel=1
+pkgdesc="Nyarch Tour - a KDE Kirigami walkthrough of Nyarch Linux's features"
+arch=('any')
+url="https://github.com/NyarchLinux/NyarchTourQT"
+license=('GPL-3.0-or-later')
+depends=('hicolor-icon-theme' 'kirigami' 'python' 'pyside6')
+makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+source=("git+${url}.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+prepare() {
+  cd NyarchTourQT
+  [[ -f README.md ]] || echo "# Nyarch Tour QT" > README.md
+}
+
+build() {
+  cd NyarchTourQT
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd NyarchTourQT
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 moe.nyarchlinux.tourqt.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 moe.nyarchlinux.tourqt.metainfo.xml -t "$pkgdir/usr/share/metainfo"
+  install -Dm644 moe.nyarchlinux.tourqt.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/moe.nyarchlinux.tourqt.svg"
+}

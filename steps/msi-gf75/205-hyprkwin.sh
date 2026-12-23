@@ -1,0 +1,19 @@
+# title: HyprKWin (Hyprland-style tiling on KDE)
+# section: Optional: HyprKWin tiling
+# default: off
+. "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+
+check() {
+  [ -x "$HOME/.local/bin/hyprkwin" ] || { echo "HyprKWin isn't installed"; return 1; }
+  return 0
+}
+
+apply() {
+  # Pull the latest code before every install, then install with Hyprland mode off.
+  if [ -d "$HOME/hyprkwin-src/.git" ]; then
+    git -C "$HOME/hyprkwin-src" pull --ff-only || return 1
+  else
+    git clone https://github.com/mrichman45/hyprkwin "$HOME/hyprkwin-src" || return 1
+  fi
+  (cd "$HOME/hyprkwin-src" && ./install.sh --off)
+}

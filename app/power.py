@@ -1,4 +1,4 @@
-"""What the Legion does by itself for each power mode, on the charger and on battery. Runs inside laptopctld.
+"""What the Legion does by itself for each power mode, on the charger and on battery. Runs inside computerctld.
 It was the owner's own script legion-system (with legion-power) until 0.11.0; tests/old/ has them, to compare with.
 
   1. brings the RTX back when it's missing (Dynamic Graphics mode), at boot and after sleep
@@ -23,10 +23,10 @@ from hw import ROOT, RUN, STATE, SYS, number, rd_safe
 
 OFF = f"{STATE}/automation-off"                          # exists once it was switched off
 HOLD = f"{RUN}/fan-full"
-OLD_UNIT = f"{ROOT}/etc/systemd/system/legion-system.service"     # Checkup's own copy, until `laptopctl transfer`
-EVENTS = os.environ.get("LAPTOP_CONTROL_EVENTS", "/run/legion-system")
+OLD_UNIT = f"{ROOT}/etc/systemd/system/legion-system.service"     # Checkup's own copy, until `computerctl transfer`
+EVENTS = os.environ.get("COMPUTER_MANAGER_EVENTS", "/run/legion-system")
 HDMI_FLAG, HDMI_TOOL = f"{EVENTS}/hdmi", f"{ROOT}/usr/local/bin/rtx-hdmi-auto"
-WRITEBACK = os.environ.get("LAPTOP_CONTROL_PROC", "/proc") + "/sys/vm/dirty_writeback_centisecs"
+WRITEBACK = os.environ.get("COMPUTER_MANAGER_PROC", "/proc") + "/sys/vm/dirty_writeback_centisecs"
 POWERD = "nvidia-powerd.service"
 CHECK, RECHECK, RETRIES = 2, 15, 5                       # seconds; looks between full re-checks; quick tries when turbo is refused
 HOT, COOL = 2, 15                                        # looks in a row before the fans speed up (4 s) and calm down (30 s)
@@ -180,7 +180,7 @@ class Power:
 
     def kde_profile(self, mode):
         """Setting it also makes the daemon set the laptop's own power mode. So never while in Custom, which that would end:
-        laptopctld asks for it just before it goes to Custom."""
+        computerctld asks for it just before it goes to Custom."""
         if not self.yes("SYNC_PROFILE") or not os.path.exists(hardware.PPCTL):
             return
         want = {"quiet": "power-saver", "low-power": "power-saver", "balanced": "balanced"}.get(mode, "performance" if self.charger() else "balanced")

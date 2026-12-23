@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "KPlugin": {
+        "Id": "org.webcamswitch.widget",
+        "Name": "Webcam Switch",
+        "Description": "Turn the built-in camera on and off with one click",
+        "Icon": "camera-web",
+        "Category": "System Information",
+        "Version": "1.4",
+        "License": "GPL-3.0-or-later",
+        "Authors": [ { "Name": "Michael Richman" } ]
+    }
+}

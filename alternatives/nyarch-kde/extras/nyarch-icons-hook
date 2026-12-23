@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Recolours the Tela circle icons to the current accent colour, like Nyarch does on GNOME.
+# Run by KDE Material You Colors after every colour change (its on_change_hook);
+# set up and removed by "nyarch-extras.sh icons on|off". Log: ~/.cache/nyarch-icons.log
+set -euo pipefail
+
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+TELA="$DATA/nyarch-kde/Tela-circle-icon-theme"
+ICONS="$DATA/icons"
+NAME=Tela-circle-MaterialYou
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+LAST="$CACHE/nyarch-icons.last"
+mkdir -p "$CACHE"
+exec >>"$CACHE/nyarch-icons.log" 2>&1
+
+# One run at a time; a run that finds another running just leaves (the running one catches up below).
+exec 9>"$CACHE/nyarch-icons.lock"
+flock -n 9 || exit 0
+
+changeicons=$(command -v plasma-changeicons || echo /usr/lib/plasma-changeicons)
+
+rgb_hex() { awk -F, '{ printf "%02x%02x%02x", $1, $2, $3 }'; }
+
+# Wait for the colour tool to finish writing the new scheme, then read it.
+sleep 2
+for _ in 1 2 3; do
+  sel=$(kreadconfig6 --file kdeglobals --group Colors:Selection --key BackgroundNormal)
+  win=$(kreadconfig6 --file kdeglobals --group Colors:Window --key BackgroundNormal)
+  [[ "$sel" =~ ^[0-9]+,[0-9]+,[0-9]+$ && "$win" =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] || { echo "$(date '+%F %T') no colours in kdeglobals"; exit 0; }
+  hex=$(rgb_hex <<<"$sel")
+  # Dark desktop: the plain variant (light glyphs). Light desktop: Tela's "-light" variant.
+  lum=$(awk -F, '{ printf "%d", 0.299*$1 + 0.587*$2 + 0.114*$3 }' <<<"$win")
+  variant=""; [ "$lum" -ge 128 ] && variant="-light"
+  want="$NAME-$hex$variant"
+  [ "$(cat "$LAST" 2>/dev/null)" = "$want" ] && exit 0
+
+  echo "$(date '+%F %T') accent #$hex -> $want"
+  [ -x "$TELA/install.sh" ] || { echo "Tela isn't set up; run: nyarch-extras.sh icons on"; exit 1; }
+  # Tela's own script, given the accent as a hex code (builds the plain, -light and -dark variants).
+  bash "$TELA/install.sh" -d "$ICONS" -n "$NAME" "$hex" >/dev/null
+  [ -f "$ICONS/$want/index.theme" ] || { echo "Tela didn't build $want"; exit 1; }
+  "$changeicons" "$want"
+  printf '%s\n' "$want" > "$LAST"
+  # Remove themes from earlier accents.
+  for d in "$ICONS/$NAME"-*; do
+    case "$(basename "$d")" in "$NAME-$hex"|"$NAME-$hex-light"|"$NAME-$hex-dark") ;; *) rm -rf "$d" ;; esac
+  done
+  # If the accent changed again while this ran, go round once more.
+  sleep 1
+done

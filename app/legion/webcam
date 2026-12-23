@@ -3,7 +3,7 @@
 # Usage: webcam on | off | toggle | status | state
 # "off" works like unplugging the camera: the kernel de-authorizes its USB
 # device, so no app (browser, Zoom, Discord, OBS) can open it until "on".
-# Part of Laptop Control (Legion). "off" is remembered: a udev rule keeps the camera off after a reboot and
+# Part of Computer Manager (Legion). "off" is remembered: a udev rule keeps the camera off after a reboot and
 # when the physical camera switch is flipped off and on again.
 set -u
 SYS=/sys/bus/usb/devices

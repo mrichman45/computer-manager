@@ -1,0 +1,21 @@
+[Unit]
+Description=Stop worn keyboard switches from typing letters twice, on any connected keyboard
+Wants=modprobe@uinput.service
+After=modprobe@uinput.service
+# if it keeps failing, give up: the keyboards then simply work unfiltered
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/key-debounce
+Restart=on-failure
+RestartSec=3
+# it sees key presses, so it gets no network and can't write anywhere
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,250 @@
+"""What was Checkup until 1.0.0: the engine behind My setup, Stability test and Guide, run for real over its socket with a
+pretend home folder; and the move from Laptop Control and Checkup, with the package's own script. No root needed."""
+import json, os, pathlib, shutil, subprocess, sys, tempfile, time, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+APP = f"{ROOT}/app"
+
+
+def put(path, text="", mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    os.chmod(path, mode)
+
+
+def get(path):
+    with open(path) as f:
+        return f.read()
+
+
+class Home(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="cm-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.home, self.bin = f"{self.t}/home", f"{self.t}/bin"
+        os.makedirs(self.home); os.makedirs(self.bin)
+        os.makedirs(f"{self.t}/run", mode=0o700)
+        self.env = dict(os.environ, HOME=self.home, COMPUTER_MANAGER_HOME=self.home, COMPUTER_MANAGER_LIB=APP, XDG_RUNTIME_DIR=f"{self.t}/run", PATH=f"{self.bin}:{os.environ['PATH']}",
+                        COMPUTER_MANAGER_SYS=f"{self.t}/sys", PYTHONDONTWRITEBYTECODE="1")
+
+    def cli(self, *a):
+        r = subprocess.run([sys.executable, f"{APP}/computerctl", *a], capture_output=True, text=True, env=self.env, timeout=60)
+        return r
+
+    def fake(self, name, text):
+        put(f"{self.bin}/{name}", "#!/bin/sh\n" + text, 0o755)
+
+
+class Engine(Home):
+    def setUp(self):
+        super().setUp()
+        repo = f"{self.home}/.local/src/laptop-control"          # the clone still has its old name
+        for d in ("guides", "steps"):
+            shutil.copytree(f"{ROOT}/{d}", f"{repo}/{d}")
+        self.repo = repo
+        put(f"{repo}/machines.json", json.dumps({"test-pc": {"label": "Test PC", "guide": "guides/test.md", "cpu": ["no such processor"], "checks": [], "steps": "steps/test", "limits": {}}}))
+        put(f"{repo}/guides/test.md", "# Test PC\n\nHello [there](#sound), [`there`](#sound).\n\n<a id=\"snd\"></a>\n## Sound\n\n```bash\n# not a heading\n```\n\n---\n\n## Fix log\n\n<!-- checkup:fix-log -->\n")
+        put(f"{repo}/steps/test/_lib.sh", "")
+        put(f"{repo}/steps/test/010-hello.sh", '# title: Hello file\n# default: on\n# after: Wave.\ncheck() {\n  [ -e $HOME/hello ] || { echo "no hello yet"; return 1; }\n}\n\napply() {\necho making it\ntouch $HOME/hello\n}\n')
+        put(f"{repo}/steps/test/020-extra.sh", '# title: Extra\n# default: off\ncheck() {\n  false\n}\n\napply() {\nfalse\ntouch $HOME/never\n}\n')
+        put(f"{repo}/.git/HEAD", "ref: refs/heads/main\n")
+        for tool in ("pkexec", "checkupdates", "systemctl", "flatpak", "stress-ng", "glmark2", "memtester", "smartctl", "nvidia-smi", "sbctl"):
+            self.fake(tool, "exit 1")
+        self.addCleanup(self.ask, "quit")
+
+    def ask(self, what, **more):
+        r = self.cli("engine", json.dumps({"ask": what, **more}))
+        return json.loads(r.stdout or json.dumps({"error": r.stderr}))
+
+    def wait(self, seconds=40):
+        end = time.time() + seconds
+        while time.time() < end:
+            s = self.ask("state")
+            if not s["job"]["running"]:
+                return s
+            time.sleep(0.2)
+        self.fail("still running: " + str(s["job"]))
+
+    def test_check_plan_apply(self):
+        self.assertEqual(self.ask("state")["machine"]["id"], "unknown")
+        self.assertEqual(self.ask("profiles")["profiles"], [{"id": "test-pc", "label": "Test PC"}])
+        self.assertFalse(self.ask("machine", id="nonsense")["ok"])
+        self.assertTrue(self.ask("machine", id="test-pc")["ok"])
+        self.assertTrue(self.ask("check")["ok"])
+        s = self.wait()
+        rows = {r["id"]: r for r in s["results"]}
+        self.assertEqual((rows["step:hello"]["status"], rows["step:hello"]["detail"]), ("fail", "No hello yet"))
+        self.assertTrue(rows["step:extra"]["optional"])
+        self.assertNotIn("results", self.ask("state", rev=s["rev"]))
+        plan = self.ask("plan", ids=["step:hello"])["plan"]
+        self.assertEqual((plan["commands"], plan["password"], plan["after"]), (["echo making it", f"touch {self.home}/hello"], False, ["Wave."]))
+        self.assertFalse(os.path.exists(f"{self.home}/hello"))                       # showing it does nothing
+        self.assertFalse(self.ask("apply", number=plan["number"] + 1)["ok"])
+        self.assertTrue(self.ask("apply", number=plan["number"])["ok"])
+        s = self.wait()
+        self.assertTrue(os.path.exists(f"{self.home}/hello"))
+        self.assertEqual((s["job"]["rc"], s["job"]["line"]), (0, "Wave."))
+        self.assertIn("making it", s["log"])
+        self.assertEqual({r["id"]: r for r in s["results"]}["step:hello"]["status"], "ok")
+        self.assertIn("**Fix:** Hello file", get(f"{self.repo}/guides/test.md"))
+        self.assertFalse(self.ask("apply", number=plan["number"])["ok"])              # a plan runs once
+        self.assertFalse(self.ask("plan", ids=["step:hello"])["ok"])
+
+    def test_a_failing_step_stops_the_rest(self):
+        self.ask("machine", id="test-pc"); self.ask("check"); self.wait()
+        self.ask("apply", number=self.ask("plan", ids=["step:extra"])["plan"]["number"])
+        s = self.wait()
+        self.assertNotEqual(s["job"]["rc"], 0)
+        self.assertFalse(os.path.exists(f"{self.home}/never"))
+        self.assertTrue(any("were not run" in l for l in s["log"]))
+
+    def test_refused_password(self):
+        put(f"{self.repo}/steps/test/010-hello.sh", "# title: Root thing\ncheck() {\n  false\n}\n\napply() {\nsudo touch /nope\n}\n")
+        self.ask("machine", id="test-pc"); self.ask("check"); self.wait()
+        plan = self.ask("plan", ids=["step:hello"])["plan"]
+        self.assertTrue(plan["password"])
+        self.ask("apply", number=plan["number"]); s = self.wait()
+        self.assertNotEqual(s["job"]["rc"], 0); self.assertTrue(any("refused" in l for l in s["log"]), s["log"])
+
+    def test_ignore_and_name(self):
+        self.ask("machine", id="test-pc"); self.ask("check"); self.wait()
+        self.ask("ignore", id="step:hello", on=True)
+        row = {r["id"]: r for r in self.wait()["results"]}["step:hello"]
+        self.assertEqual((row["status"], row["ignored"], row["fix"]), ("skip", True, None))
+        self.assertTrue(self.ask("rename", name="Desk's \"PC\"")["ok"])
+        self.assertEqual(self.ask("state")["machine"]["display"], "Desk's \"PC\"")
+        self.assertEqual(json.loads(get(f"{self.repo}/machines.json"))["test-pc"]["name"], "Desk's \"PC\"")
+        self.assertTrue(os.path.exists(f"{self.home}/.config/computer-manager/setup.json"))
+
+    def test_guide_sections(self):
+        self.ask("machine", id="test-pc")
+        g = self.ask("guide")
+        self.assertEqual([s["title"] for s in g["sections"]], ["Test PC", "Sound", "Fix log"])
+        self.assertEqual(g["sections"][1]["anchors"], ["snd", "sound"])
+        self.assertIn("# not a heading", g["sections"][1]["text"])
+        self.assertEqual(g["sections"][0]["text"].count('href="#sound"'), 2)
+        self.assertTrue(g["shared"]); self.assertEqual(g["path"], f"{self.repo}/guides/test.md")
+
+    def test_stability(self):
+        self.fake("stress-ng", "echo 'failed: 0'; exec sleep 30")
+        self.fake("systemd-inhibit", "touch %s/awake; exec sleep 60" % self.t)
+        self.assertFalse(self.ask("test", parts=[])["ok"])
+        self.assertTrue(self.ask("test", quick=True, parts=["cpu"])["ok"])
+        self.assertFalse(self.ask("check")["ok"])                                    # one job at a time
+        time.sleep(2.5)
+        s = self.ask("state")
+        self.assertEqual((s["job"]["kind"], s["test"]["stage"]), ("test", "Testing the processor"))
+        self.assertGreater(s["test"]["total"], 200); self.assertTrue(s["test"]["history"])
+        self.assertTrue(self.ask("stop")["ok"])
+        t = self.wait(20)["test"]
+        self.assertEqual(t["stage"], "Stopped"); self.assertIn("Stopped early", t["words"])
+        self.assertTrue(os.path.exists(t["report"])); self.assertTrue(os.path.exists(f"{self.t}/awake"))
+
+    def test_missing_programs(self):
+        for tool in ("stress-ng", "glmark2", "memtester", "smartctl"):
+            os.unlink(f"{self.bin}/{tool}")
+        missing = self.ask("state")["test"]["missing"]
+        if missing:
+            self.assertIn("sudo pacman -S --needed", self.ask("plan_tools")["plan"]["commands"][0])
+
+    def test_only_yours_and_only_questions(self):
+        self.ask("state")
+        self.assertEqual(os.stat(f"{self.t}/run/computer-manager-setup.sock").st_mode & 0o777, 0o700)
+        self.assertFalse(self.ask("over")["ok"]); self.assertFalse(self.ask("state", nonsense=1)["ok"])
+        self.assertNotEqual(self.cli("engine", "nonsense").returncode, 0)
+        self.assertTrue(self.ask("quit")["ok"]); time.sleep(1.2)
+        self.assertFalse(os.path.exists(f"{self.t}/run/computer-manager-setup.sock"))
+
+    def test_the_old_command(self):
+        r = self.cli("machine", "--set", "test-pc")
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("Test PC", r.stdout)
+
+
+class Guides(unittest.TestCase):
+    def test_every_computer(self):
+        sys.path.insert(0, APP)
+        from checkup import engine, steps
+        for mid, p in json.loads(get(f"{ROOT}/machines.json")).items():
+            if mid.startswith("_"):
+                continue
+            self.assertGreater(len(engine.sections(f"{ROOT}/{p['guide']}")), 3, mid)
+            folder = f"{ROOT}/{p.get('steps', '')}"
+            for f in os.listdir(folder) if p.get("steps") else []:
+                if f.endswith(".sh"):
+                    self.assertEqual(subprocess.run(["bash", "-n", f"{folder}/{f}"]).returncode, 0, f)
+                    if f[0].isdigit():
+                        self.assertTrue(steps.parse(pathlib.Path(f"{folder}/{f}")).title, f)
+
+
+class Moved(Home):
+    def test_settings_come_along(self):
+        h = self.home
+        put(f"{h}/.config/laptop-control/session.json", '{"keyboard_light": true}'); put(f"{h}/.config/laptop-control/keyboard.toml", "looks")
+        put(f"{h}/.config/computer-manager/keyboard.toml", "newer")
+        put(f"{h}/.local/state/laptop-control/light-transferred"); put(f"{h}/.config/checkup/config.json", '{"machine": "hp-17", "ignored": ["dns"]}')
+        put(f"{h}/.local/state/checkup/state.json", "{}")
+        os.makedirs(f"{h}/.local/bin"); os.symlink("/usr/lib/laptop-control/legion/gpu-run", f"{h}/.local/bin/gpu-run"); os.symlink("/usr/bin/true", f"{h}/.local/bin/mine")
+        self.cli("version")
+        self.assertEqual(json.loads(get(f"{h}/.config/computer-manager/session.json")), {"keyboard_light": True})
+        self.assertEqual(get(f"{h}/.config/computer-manager/keyboard.toml"), "newer")
+        self.assertTrue(os.path.exists(f"{h}/.local/state/computer-manager/light-transferred")); self.assertFalse(os.path.exists(f"{h}/.config/checkup"))
+        self.assertEqual(os.readlink(f"{h}/.local/bin/gpu-run"), f"{APP}/legion/gpu-run"); self.assertEqual(os.readlink(f"{h}/.local/bin/mine"), "/usr/bin/true")
+        r = self.cli("machine")
+        self.assertIn("hp-17", r.stdout, r.stderr)
+
+    def package(self, func, stopped=()):
+        """Runs the package's script on a pretend system"""
+        text = get(f"{ROOT}/computer-manager.install")
+        for d in ("/var/lib", "/etc/", "/run/", "/usr/lib/"):
+            text = text.replace(f" {d}", f" {self.t}{d}")
+        text = text.replace("/dev/null", "@null@").replace("@null@", "/dev/null")
+        self.fake("systemctl", f'echo "$@" >> {self.t}/calls')
+        self.fake("udevadm", "exit 0")
+        self.fake("journalctl", 'case "$*" in ' + "".join(f"*UNIT={u}*) echo Stopped;; " for u in stopped) + " esac")
+        r = subprocess.run(["bash", "-c", f"set -u\n{text}\n{func}"], capture_output=True, text=True, env=self.env)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return r.stdout, get(f"{self.t}/calls") if os.path.exists(f"{self.t}/calls") else ""
+
+    def test_package_takes_over(self):
+        put(f"{self.t}/var/lib/laptop-control/tuning.json", "mine"); put(f"{self.t}/var/lib/laptop-control/debounce.json", "[]")
+        put(f"{self.t}/etc/laptop-control/automation.conf", "x=1"); put(f"{self.t}/run/laptop-control/tuning-before", "lenovo")
+        wants = f"{self.t}/etc/systemd/system/multi-user.target.wants"
+        os.makedirs(wants); os.symlink("/usr/lib/systemd/system/laptop-control-macros.service", f"{wants}/laptop-control-macros.service")
+        out, calls = self.package("post_install", ["laptop-control-debounce.service"])
+        self.assertEqual((get(f"{self.t}/var/lib/computer-manager/tuning.json"), get(f"{self.t}/etc/computer-manager/automation.conf"), get(f"{self.t}/run/computer-manager/tuning-before")), ("mine", "x=1", "lenovo"))
+        self.assertEqual(os.listdir(wants), []); self.assertFalse(os.path.exists(f"{self.t}/var/lib/laptop-control"))
+        for unit in ("", "-macros", "-debounce"):
+            self.assertIn(f"enable --now computer-manager{unit}.service", calls)
+        self.assertLess(calls.index("stop laptop-control.service"), calls.index("enable --now computer-manager.service"))
+
+    def test_package_leaves_a_filter_that_was_off(self):
+        put(f"{self.t}/var/lib/laptop-control/debounce.json", "[]")
+        out, calls = self.package("post_install")
+        self.assertNotIn("enable --now computer-manager-debounce", calls); self.assertNotIn("enable --now computer-manager-macros", calls)
+        self.assertIn("keyboard filter is off", out)
+
+    def test_package_first_install(self):
+        out, calls = self.package("post_install")
+        self.assertIn("systemctl enable --now computer-manager.service", out); self.assertEqual(calls, "")
+
+    def test_what_gets_installed(self):
+        subprocess.run(["make", "-s", "-C", ROOT, "install", f"DESTDIR={self.t}/pkg"], check=True, capture_output=True)
+        root = f"{self.t}/pkg/usr"
+        for link, to in (("laptopctl", "computerctl"), ("checkup", "computer-manager"), ("laptop-control", "computer-manager")):
+            self.assertEqual(os.readlink(f"{root}/bin/{link}"), to)
+        for f in ("lib/computer-manager/checkup/engine.py", "lib/computer-manager/checkup-root", "lib/computer-manager/moved.py", "share/computer-manager/steps/hp-17/_lib.sh", "share/computer-manager/guides/legion-i9.md",
+                  "share/polkit-1/actions/org.computermanager.setup.policy", "share/plasma/plasmoids/org.laptopcontrol.widget/metadata.json"):
+            self.assertTrue(os.path.exists(f"{root}/{f}"), f)
+        for d, _, fs in os.walk(f"{root}/lib"):                    # nothing still points at the old folders
+            for f in fs:
+                if f not in ("moved.py", "session.py", "discover.py") and not f.endswith(".pyc"):
+                    self.assertNotIn("/laptop-control", get(f"{d}/{f}").replace(".local/src/laptop-control", "").replace("(computer-manager|laptop-control)", ""), f)
+        env = dict(self.env); env.pop("COMPUTER_MANAGER_LIB")
+        r = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, '{root}/lib/computer-manager'); from checkup import util, steps, engine; print(util.helper_path())"], capture_output=True, text=True, env=env)
+        self.assertEqual(r.stdout.strip(), f"{root}/lib/computer-manager/checkup-root", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

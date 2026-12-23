@@ -5,17 +5,17 @@ The keyboard is not taken over: only the keys that have a macro get another code
 one no program knows, so they stop typing their digit. This plays their macro through a virtual keyboard. Every key gets its
 code back when macros are off, no game runs (if that was chosen), or this stops.
 
-Settings: /var/lib/laptop-control/macros.json, written by laptopctld (see macros.py). Runs as root
-(laptop-control-macros.service) without network. Standard library only. Never records or logs what is typed."""
+Settings: /var/lib/computer-manager/macros.json, written by computerctld (see macros.py). Runs as root
+(computer-manager-macros.service) without network. Standard library only. Never records or logs what is typed."""
 import fcntl, glob, json, os, select, signal, struct, sys, threading, time
-LIB = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control")
+LIB = os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager")
 sys.path.insert(0, LIB)
 sys.dont_write_bytecode = True
 import macros
 from games import steam_game
 
-SYS, DEV = os.environ.get("LAPTOP_CONTROL_SYS", "/sys"), os.environ.get("LAPTOP_CONTROL_DEV", "/dev")
-FILE = os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control") + "/macros.json"
+SYS, DEV = os.environ.get("COMPUTER_MANAGER_SYS", "/sys"), os.environ.get("COMPUTER_MANAGER_DEV", "/dev")
+FILE = os.environ.get("COMPUTER_MANAGER_STATE", "/var/lib/computer-manager") + "/macros.json"
 KEYBOARD = ("048d", "c988")
 EVENT = struct.Struct("llHHi")
 EV_SYN, EV_KEY = 0, 1
@@ -110,7 +110,7 @@ class Typist:
             for c in range(1, 248):
                 if c not in macros.FORBIDDEN:
                     fcntl.ioctl(fd, UI_SET_KEYBIT, c)
-            fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 6, 0, 0, 1, b"Laptop Control macros", 0))
+            fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 6, 0, 0, 1, b"Computer Manager macros", 0))
             fcntl.ioctl(fd, UI_DEV_CREATE)
         self.fd, self.thread, self.halt = fd, None, threading.Event()
 
@@ -210,7 +210,7 @@ class Service:
 
 
 def main():
-    if "legion" not in read(os.environ.get("LAPTOP_CONTROL_DMI", "/sys/class/dmi/id/product_version")).lower():
+    if "legion" not in read(os.environ.get("COMPUTER_MANAGER_DMI", "/sys/class/dmi/id/product_version")).lower():
         sys.exit("macro-keys: this only works on a Legion")
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
     s = Service(Typist())

@@ -1,4 +1,4 @@
-"""Macro keys: what a macro may be. laptopctld checks and stores them, legion/macro-keys plays them."""
+"""Macro keys: what a macro may be. computerctld checks and stores them, legion/macro-keys plays them."""
 WHEN = ("off", "always", "game")
 KEYS = "0123456789"                                      # of the number pad
 MAX_EVENTS, MAX_WAIT, MAX_REPEAT = 400, 10000, 20

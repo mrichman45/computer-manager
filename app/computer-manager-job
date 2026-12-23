@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""computer-manager-job JOB: the changes computerctld can't make itself, because it may not write to /etc or /usr/local.
+It starts this through computer-manager-job@JOB.service. Legion only.
+
+  camera-on, camera-off, rtx-audio-on, rtx-audio-off
+  transfer    take over from the copies Checkup installed: keep their settings, back them up, remove them"""
+import glob, hashlib, json, os, shlex, shutil, subprocess, sys, tarfile, time
+LIB = os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager")
+sys.path.insert(0, LIB)
+sys.dont_write_bytecode = True
+from hw import DEBOUNCE, Laptop
+import automation, moves
+
+ROOT = os.environ.get("COMPUTER_MANAGER_ROOT", "")            # tests
+STATE = os.environ.get("COMPUTER_MANAGER_STATE", "/var/lib/computer-manager")
+RUN = os.environ.get("COMPUTER_MANAGER_RUN", "/run/computer-manager")
+SYSTEMCTL = os.environ.get("COMPUTER_MANAGER_SYSTEMCTL", "/usr/bin/systemctl")
+OLD_UNIT = "/etc/systemd/system/key-debounce.service"
+OLD_FILES = [OLD_UNIT, OLD_UNIT + ".d", "/usr/local/bin/key-debounce",
+             "/usr/local/bin/webcam", "/etc/udev/rules.d/90-webcam-switch.rules", "/etc/sudoers.d/webcam",
+             "/etc/udev/rules.d/62-rtx-no-hdmi-audio.rules", "/usr/local/bin/rtx-hdmi-audio-button",
+             "/etc/sudoers.d/rtx-hdmi-audio", "/usr/local/share/applications/rtx-hdmi-audio.desktop",
+             "/usr/local/bin/legion-fn", "/etc/udev/rules.d/70-legion-fn-keys.rules",
+             "/etc/udev/rules.d/71-keyfx-keyboard.rules", "/etc/udev/rules.d/70-keyfx-no-gpu-i2c.rules", "/etc/tmpfiles.d/legion-serial.conf"]
+# legion-system and legion-power: since 0.11.0 power.py does their work. The checksums are of their code without the settings.
+SYS_UNIT = "/etc/systemd/system/legion-system.service"
+SYS_SCRIPTS = {"legion-system": "/usr/local/bin/legion-system", "legion-power": "/usr/local/bin/legion-power"}
+SYS_CODE = {"legion-system": "ffa2240ea8af589aea51575d76afeaf8f4cb31016d465c1ecb6873730e6d4da7",
+            "legion-power": "5dbb083cf46744f7a1dc61258cbecc3e89f3a30ce6547f0c49d4ec221a300a43"}
+SYS_SETTINGS = {"legion-system": [*(k for k in automation.SYSTEM), "SETTLE", "RETRIES"],
+                "legion-power": [*(k for k in automation.SYSTEM), "SYS", "AC_WRITEBACK", "BAT_WRITEBACK"]}
+SYS_FILES = [SYS_UNIT, SYS_UNIT + ".d/10-modprobe.conf", *SYS_SCRIPTS.values(), "/etc/pacman.d/hooks/90-legion-reload.hook"]
+MODULES = "/etc/modules-load.d/legion.conf"
+RTX_TOOL, RTX_AUTO = "/usr/local/bin/rtx-hdmi-audio", "/usr/local/bin/rtx-hdmi-auto"
+
+
+def run(*cmd):
+    """A missing command counts as a failed one: transfer must never stop halfway."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, "", str(e))
+
+
+def tool(name, arg):
+    r = run(f"{LIB}/legion/{name}", arg)
+    if r.returncode:
+        raise SystemExit((r.stdout + r.stderr).strip() or f"{name} {arg} failed")
+
+
+def touch(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w"):
+        pass
+
+
+def old_filter_args():
+    """The options the old key-debounce service ran with, from its unit and drop-ins (the last ExecStart counts)."""
+    line = ""
+    for f in [ROOT + OLD_UNIT, *sorted(glob.glob(f"{ROOT}{OLD_UNIT}.d/*.conf"))]:
+        try:
+            with open(f) as fh:
+                for l in fh.read().replace("\\\n", " ").splitlines():
+                    if l.strip().startswith("ExecStart="):
+                        line = l.split("=", 1)[1]
+        except OSError:
+            pass
+    words = shlex.split(line)
+    at = next((i for i, w in enumerate(words) if w.endswith("/key-debounce")), None)
+    return [] if at is None else words[at + 1:]
+
+
+def transfer():
+    first = not os.path.exists(f"{STATE}/legion-transferred")
+    files = list(OLD_FILES)
+    if not os.path.exists(ROOT + RTX_AUTO):          # legion-system's automatic HDMI script may still call this one
+        files.append(RTX_TOOL)
+    present = [f for f in files if os.path.lexists(ROOT + f)]
+    os.makedirs(STATE, exist_ok=True)
+    if present:
+        with tarfile.open(f"{STATE}/legion-backup-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz", "w:gz") as t:
+            for f in present:
+                t.add(ROOT + f, arcname=f.lstrip("/"))
+    had_filter = OLD_UNIT in present
+    filter_on = run(SYSTEMCTL, "is-enabled", "-q", "key-debounce.service").returncode == 0 if had_filter else first
+    if had_filter:
+        args = old_filter_args()
+        if args and not os.path.exists(DEBOUNCE):
+            with open(DEBOUNCE, "w") as f:
+                json.dump(args, f)
+        run(SYSTEMCTL, "disable", "--now", "key-debounce.service")
+    if "/etc/udev/rules.d/62-rtx-no-hdmi-audio.rules" in present:
+        touch(f"{STATE}/rtx-audio-managed")
+    for f in present:
+        p = ROOT + f
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p)
+        else:
+            os.unlink(p)
+    run(SYSTEMCTL, "daemon-reload")
+    run("udevadm", "control", "--reload")
+    run("udevadm", "trigger", "--subsystem-match=input", "--subsystem-match=hidraw", "--action=change")
+    run("udevadm", "settle", "--timeout=10")
+    if filter_on:
+        r = run(SYSTEMCTL, "enable", "--now", "computer-manager-debounce.service")
+        if r.returncode:
+            raise SystemExit("the keyboard filter didn't start: " + r.stderr.strip())
+    touch(f"{STATE}/legion-transferred")
+    print("took over:", ", ".join(present) or "nothing to take over", flush=True)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f:
+        f.write(text)
+    os.replace(path + ".new", path)
+
+
+def transfer_system():
+    """legion-system, legion-power, their unit, the module loading and the driver hook."""
+    done = f"{STATE}/legion-system-transferred"
+    present = [f for f in SYS_FILES if os.path.lexists(ROOT + f)]
+    if not present and os.path.exists(done):
+        return
+    kept, different = [], []
+    for name, old in SYS_SCRIPTS.items():
+        if os.path.exists(ROOT + old):
+            script = read(ROOT + old)
+            kept += [f"{k}={v}" for k, v in automation.values(script).items() if k in automation.SYSTEM and v != automation.SYSTEM[k]]
+            if hashlib.sha256("\n".join(moves.code(script, SYS_SETTINGS[name])).encode()).hexdigest() != SYS_CODE[name]:
+                different.append(name)
+    if different:                                        # nothing has been changed yet
+        raise SystemExit(f"{' and '.join(different)} on this laptop was changed by hand, and Computer Manager doesn't have those changes, "
+                         "so it was left as it is.")
+    had = SYS_UNIT in present
+    on = run(SYSTEMCTL, "is-enabled", "-q", "legion-system.service").returncode == 0 if had else not os.path.exists(f"{STATE}/automation-off")
+    if present:
+        with tarfile.open(f"{STATE}/legion-system-backup-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz", "w:gz") as t:
+            for f in present:
+                t.add(ROOT + f, arcname=f.lstrip("/"))
+    if kept:
+        write(automation.CONF, moves.with_kept(read(automation.CONF), "\n".join(k if " " not in k else k.replace("=", '="', 1) + '"' for k in kept)))
+    if had:
+        run(SYSTEMCTL, "disable", "--now", "legion-system.service")
+    for f in present:
+        os.unlink(ROOT + f)
+    with_dropins = f"{ROOT}{SYS_UNIT}.d"
+    if os.path.isdir(with_dropins) and not os.listdir(with_dropins):     # your own drop-ins stay and still count
+        os.rmdir(with_dropins)
+    if not os.path.exists(ROOT + MODULES):               # not in the package: the V14 has no such module to load
+        write(ROOT + MODULES, "legion_laptop\n")
+    run(SYSTEMCTL, "daemon-reload")
+    if not on:
+        touch(f"{STATE}/automation-off")
+    touch(done)
+    print("took over legion-system:", ", ".join(present) or "new", flush=True)
+
+
+def main(job):
+    if not Laptop().is_legion():
+        raise SystemExit("this only works on a Legion")
+    if job in ("camera-on", "camera-off"):
+        tool("webcam", job.split("-")[1])
+    elif job in ("rtx-audio-on", "rtx-audio-off"):
+        touch(f"{STATE}/rtx-audio-managed")
+        tool("rtx-hdmi-audio", job.split("-")[2])
+    elif job == "transfer":
+        transfer()
+        transfer_system()
+    else:
+        raise SystemExit(f"unknown job {job}")
+
+
+if __name__ == "__main__":
+    err = f"{RUN}/job-error"
+    try:
+        if os.path.exists(err):
+            os.unlink(err)
+        main(sys.argv[1] if len(sys.argv) == 2 else "")
+    except (SystemExit, OSError) as e:
+        with open(err, "w") as f:
+            f.write(str(e))
+        print(e, file=sys.stderr)
+        sys.exit(1)

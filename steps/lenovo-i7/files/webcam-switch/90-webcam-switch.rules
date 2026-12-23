@@ -1,0 +1,3 @@
+# Webcam Switch: while /var/lib/webcam-switch/off exists, switch off any camera
+# as soon as it appears (at boot, or after the physical camera switch is flipped).
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="0e", TEST=="/var/lib/webcam-switch/off", RUN+="/usr/local/bin/webcam udev-block %p"

@@ -1,0 +1,453 @@
+#!/usr/bin/env python3
+"""computerctld: Computer Manager's root service. Answers one JSON line per connection on /run/computer-manager/sock
+(group wheel). Between questions it does nothing, except: hold the fans at full speed while that's switched on, keep
+Lenovo's power limits on a V14 G5 (limits.py), and on a Legion look after the power modes (power.py) and tuning (tuning.py).
+
+  {"cmd": "status"}                                 -> the whole status
+  {"cmd": "set", "key": "charge_limit", "value": true} -> {"ok": true} or {"ok": false, "error": "..."}
+  {"cmd": "tuning"}                                 -> Legion: power limits, fan curve and RTX clocks (tuning.py)
+  {"cmd": "automation", "name": "RED_PL1", "value": 125} -> a setting of the Legion's power automation
+  {"cmd": "transfer"}                               -> Legion: take over the pieces Checkup installed"""
+import grp, json, os, select, signal, socket, sys, time
+sys.path.insert(0, os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager"))
+from limits import BadVault, Keeper
+import automation, macros, power, tuning
+from hw import Laptop, LEGION_KEYS, Refused, STATE, SWITCHES, SYS, wr
+
+RUN = os.environ.get("COMPUTER_MANAGER_RUN", "/run/computer-manager")
+SOCK = f"{RUN}/sock"
+HOLD = f"{RUN}/fan-full"          # exists while full speed is on; power.py leaves the fans alone meanwhile
+GRAPHICS = f"{RUN}/graphics"      # what this boot started with, and what was asked for since (/run is empty at boot)
+VERSION_FILE = os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager") + "/VERSION"
+LIMITS_OFF = f"{STATE}/power-limits-off"    # exists once the user switched Lenovo's power limits off
+MACROS, MACRO_UNIT = f"{STATE}/macros.json", "computer-manager-macros.service"
+LIMITS_BEFORE = f"{RUN}/limits-before"     # what was set before; a crash leaves it behind
+CPUINFO = os.environ.get("COMPUTER_MANAGER_CPUINFO", "/proc/cpuinfo")
+LIMITS_CHECK, LIMITS_TRIES = 2, 5         # seconds; failures in a row before giving up
+HOLD_CHECK = 2                    # seconds
+VANTAGE = "/usr/lib/vantage/daemon/vantaged.py"
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save(path, data):
+    with open(path + ".tmp", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".tmp", path)
+
+
+class Service:
+    def __init__(self):
+        os.makedirs(RUN, exist_ok=True)
+        self.hw = Laptop()
+        self.hold = load(HOLD)                       # a crash leaves it behind: carry on holding
+        self.stop = False
+        self.keeper, self.limits_problem, self.limits_failed = None, "", 0
+        self.tuner, self.power = tuning.Tuner(self.hw, log), power.Power(self.hw, log)
+        try:
+            with open(VERSION_FILE) as f:
+                self.version = f.read().strip()
+        except OSError:
+            self.version = "dev"
+
+    # ---------- fans at full speed ----------
+
+    def fans_on(self):
+        path = self.hw.file("legion", "fan_fullspeed")
+        if not path:
+            raise Refused("the driver on this laptop doesn't offer this")
+        if self.hold:
+            return
+        before, unlock = self.hw.mode(), self.hw.fan_unlock()
+        hold = {"mode": before, "unlock": unlock, "custom": False}
+        # The flag comes first, so power.py doesn't switch the fans back in between
+        save(HOLD, hold)
+        try:
+            try:
+                wr(path, 1)
+            except OSError:                          # this model's firmware only allows it in Custom mode
+                if before == "custom":
+                    raise
+                self.hw.set_mode("custom")
+                hold["custom"] = True
+                save(HOLD, hold)
+                wr(path, 1)
+            self.hw.fan_unlock(1)                    # the higher of the firmware's two speed ceilings
+            if self.hw.fan_full()["on"] is False:
+                raise Refused("the laptop accepted the request but the fans didn't switch")
+        except (OSError, Refused) as e:
+            self.hold = hold
+            self.fans_off()
+            raise e if isinstance(e, Refused) else Refused(f"the laptop refused it ({e.strerror or e})") from e
+        self.hold = hold
+        log("fans at full speed" + (f" (was in {before} mode)" if hold["custom"] else ""))
+
+    def fans_off(self, restore_mode=True):
+        path, hold = self.hw.file("legion", "fan_fullspeed"), self.hold or {}
+        failed = None
+        if path:
+            try:
+                wr(path, 0)
+            except OSError as e:
+                failed = e
+        if self.hold:
+            if hold.get("unlock") is not None:
+                self.hw.fan_unlock(hold["unlock"])
+            if restore_mode and hold.get("custom") and hold.get("mode"):
+                try:
+                    self.hw.set_mode(hold["mode"])
+                except Refused as e:
+                    log("couldn't go back to", hold["mode"], "mode:", e)
+        self.hold = None
+        try:
+            os.unlink(HOLD)
+        except FileNotFoundError:
+            pass
+        log("fans back to automatic")
+        if failed and self.hw.fan_full()["on"]:
+            raise Refused(f"the laptop refused it ({failed.strerror or failed})")
+
+    def hold_step(self):
+        """Every HOLD_CHECK s while full speed is on: Fn+Q ends it; otherwise put it back if something undid it."""
+        if self.hold.get("custom"):
+            mode = self.hw.mode()
+            if mode and mode != "custom":
+                log("power mode changed to", mode)
+                self.fans_off(restore_mode=False)
+                return
+        if self.hw.fan_full()["on"] is False:
+            try:
+                wr(self.hw.file("legion", "fan_fullspeed"), 1)
+            except (OSError, TypeError):
+                pass
+
+    # ---------- graphics ----------
+
+    def graphics(self):
+        now = self.hw.graphics()
+        if now is None and not self.hw.file("legion", "gsync"):
+            return {"available": False, "mode": None, "pending": None}
+        g = load(GRAPHICS)
+        if not g and now:
+            g = {"boot": now, "asked": None}
+            save(GRAPHICS, g)
+        g = g or {}
+        asked = g.get("asked")
+        return {"available": True, "mode": g.get("boot") or now, "pending": asked if asked and asked != g.get("boot") else None}
+
+    def set_graphics(self, mode):
+        self.graphics()                              # notes what this boot started with
+        self.hw.set_graphics(mode)
+        save(GRAPHICS, dict(load(GRAPHICS) or {"boot": None}, asked=mode))
+
+    # ---------- Lenovo's power limits ----------
+
+    def new_keeper(self):
+        def remember(d):
+            if d:
+                save(LIMITS_BEFORE, d)
+            elif os.path.exists(LIMITS_BEFORE):
+                os.unlink(LIMITS_BEFORE)
+        return Keeper(SYS, CPUINFO, remember, lambda: load(LIMITS_BEFORE), log)
+
+    def limits(self):
+        """{"available", "on", "watts": long-term limit now, "range": [lowest, highest] in this mode, "problem"}"""
+        k = self.keeper or (self.new_keeper() if self.hw.has_table_limits() else None)
+        if not k or not k.usable():
+            return {"available": False, "on": None}
+        uw, t = k.num(k.rapl("long_term")), k.target
+        return {"available": True, "on": self.keeper is not None, "watts": round(uw / 1e6) if uw else None,
+                "range": [t.pl1_min // 1000, t.pl1_max // 1000] if t else None, "problem": self.limits_problem}
+
+    def limits_on(self):
+        if self.keeper:
+            return
+        if not self.limits()["available"]:
+            raise Refused("this laptop's power modes don't work that way")
+        k = self.new_keeper()
+        try:
+            if self.hw.thermald_off():
+                log("switched thermald off: Computer Manager applies the limits itself now")
+            k.start()
+            k.step()
+        except (OSError, BadVault, Refused) as e:
+            k.off()
+            self.limits_problem = str(e)
+            raise Refused(f"Lenovo's limits couldn't be applied ({e})") from e
+        self.keeper, self.limits_problem, self.limits_failed = k, "", 0
+
+    def limits_off(self):
+        if self.keeper:
+            self.keeper.off()
+        self.keeper, self.limits_problem = None, ""
+
+    def limits_step(self):
+        try:
+            self.keeper.step()
+            self.limits_failed = 0
+        except (OSError, BadVault) as e:
+            self.limits_failed += 1
+            if self.limits_failed >= LIMITS_TRIES:       # don't leave half of it set
+                log("giving up on Lenovo's power limits:", e)
+                self.limits_off()
+                self.limits_problem = str(e)
+
+    def limits_at_start(self):
+        if self.hw.has_table_limits() and not os.path.exists(LIMITS_OFF):
+            try:
+                self.limits_on()
+            except Refused as e:
+                log(e)
+
+    def set_limits(self, on):
+        self.limits_on() if on else self.limits_off()
+        if on and os.path.exists(LIMITS_OFF):
+            os.unlink(LIMITS_OFF)
+        elif not on:
+            os.makedirs(STATE, exist_ok=True)
+            with open(LIMITS_OFF, "w"):
+                pass
+
+    # ---------- macro keys (legion/macro-keys plays them) ----------
+
+    def macros(self):
+        if not self.hw.is_legion():
+            return None
+        try:
+            return dict(macros.check(load(MACROS)), running=self.hw.unit_runs(MACRO_UNIT))
+        except ValueError:
+            return dict(macros.EMPTY, running=False)
+
+    def set_macros(self, value):
+        if not self.hw.is_legion():
+            raise Refused("this only works on a Legion")
+        try:
+            value = macros.check(value)
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        os.makedirs(STATE, exist_ok=True)
+        save(MACROS, value)
+        on = value["when"] != "off" and bool(value["keys"])
+        if on != self.hw.unit_runs(MACRO_UNIT):          # it reads changes by itself while it runs
+            self.hw.systemctl("enable" if on else "disable", "--now", MACRO_UNIT, timeout=20)
+
+    # ---------- what the Legion does by itself (power.py) ----------
+
+    def set_automation(self, name, value):
+        if not self.hw.is_legion():
+            raise Refused("this only works on a Legion")
+        if automation.entry(name)[0] == "session":                  # those belong to the user
+            raise Refused("there's no such setting")
+        try:
+            new = automation.new_text(name, value)
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        automation.write(automation.CONF, new)
+        log(name, "=", value)
+        self.power.reload()
+
+    def set_power(self, on):
+        if not self.power.available():
+            raise Refused("this only works on a Legion" if not self.hw.is_legion() else "Checkup's own legion-system is still installed: computerctl transfer")
+        self.power.set_on(on)
+
+    def ready(self):
+        """Tell systemd, so the login screen can start"""
+        where = os.environ.get("NOTIFY_SOCKET")
+        if where:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.sendto(b"READY=1", "\0" + where[1:] if where[0] == "@" else where)
+
+    # ---------- the questions ----------
+
+    def status(self):
+        rtx = self.hw.rtx()
+        fan = self.hw.fan_full()
+        return {"service": "running", "version": self.version, "laptop": self.hw.model(),
+                "driver": {"legion": bool(self.hw.legion()), "ideapad": bool(self.hw.ideapad()),
+                           "msi": bool(self.hw.msi())},
+                "msi": self.hw.is_msi(), "kbd_backlight": self.hw.kbd_backlight(),
+                "mode": self.hw.mode(), "modes": self.hw.modes(),
+                "switches": {**{k: self.hw.switch(k) for k in SWITCHES}, "power_limits": self.limits(),
+                             **{k: self.hw.extra(k) for k in LEGION_KEYS},
+                             "legion_power": {"available": self.power.available(), "on": self.power.on() if self.power.available() else None},
+                             "fn_left": self.hw.fn_left(),
+                             "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
+                "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
+                "macros": self.macros(), "vantage": os.path.exists(VANTAGE)}
+
+    def set(self, key, value):
+        if key == "mode":
+            if self.hold and value != "custom":      # full speed can't outlive Custom mode here
+                self.fans_off(restore_mode=False)
+            if self.hw.is_legion() and value == self.hw.mode():
+                return log("mode is", value, "already")    # writing it again would put Lenovo's limits back for a while
+            if value == "custom" and self.power.on():
+                self.power.kde_profile("custom")
+            self.hw.set_mode(value)
+            self.tuner.mode_set()
+        elif key == "graphics":
+            self.set_graphics(value)
+        elif key == "filter_ms":
+            self.hw.set_filter_ms(value)
+        elif key == "charge_level":
+            self.hw.set_charge_level(value)
+        elif key == "macros":
+            self.set_macros(value)
+            value = f"{value['when']}, {len(value['keys'])} keys"
+        elif key == "tuning":
+            self.tuner.change(value)
+            value = "changed"
+        elif key == "kbd_backlight":
+            self.hw.set_kbd_backlight(value)
+        elif not isinstance(value, bool):
+            raise Refused("the value has to be on or off")
+        elif key == "fan_full":
+            if self.hw.msi():                        # Cooler Boost works in every mode, so there's nothing to hold
+                self.hw.set_msi("cooler_boost", "on" if value else "off")
+            else:
+                self.fans_on() if value else self.fans_off()
+        elif key == "fn_left":
+            self.hw.set_msi("fn_key", "left" if value else "right")
+        elif key in LEGION_KEYS:
+            self.hw.set_extra(key, value)
+        elif key == "legion_power":
+            self.set_power(value)
+        elif key == "power_limits":
+            self.set_limits(value)
+        elif key in SWITCHES:
+            self.hw.set_switch(key, value)
+        else:
+            raise Refused(f"there's no setting called {key}")
+        log("set", key, "=", value)
+
+    def answer(self, line):
+        try:
+            q = json.loads(line)
+            if q["cmd"] == "status":
+                return self.status()
+            if q["cmd"] == "set":
+                self.set(str(q["key"]), q["value"])
+                return {"ok": True}
+            if q["cmd"] == "tuning":
+                return {"ok": True, **self.tuner.status()}
+            if q["cmd"] == "automation":
+                self.set_automation(str(q["name"]), q["value"])
+                return {"ok": True}
+            if q["cmd"] == "transfer":
+                self.hw.job("transfer")
+                if self.power.on():
+                    self.power.start()
+                self.hw.allow_serial()
+                return {"ok": True}
+            return {"ok": False, "error": "unknown command"}
+        except Refused as e:
+            return {"ok": False, "error": str(e)}
+        except (ValueError, KeyError, TypeError):
+            return {"ok": False, "error": "bad request"}
+        except Exception as e:                       # one odd reply from a driver never stops the service
+            log("error:", repr(e))
+            return {"ok": False, "error": str(e)}
+
+    def talk(self, conn):
+        with conn:
+            conn.settimeout(2)
+            data = b""
+            try:
+                while b"\n" not in data and len(data) < 131072:       # ten long macros fit
+                    part = conn.recv(65536)
+                    if not part:
+                        break
+                    data += part
+                if data:
+                    conn.sendall(json.dumps(self.answer(data)).encode() + b"\n")
+            except OSError:
+                pass
+
+    def run(self):
+        try:
+            os.unlink(SOCK)
+        except FileNotFoundError:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old = os.umask(0o117)
+        srv.bind(SOCK)
+        os.umask(old)
+        try:
+            os.chown(SOCK, -1, grp.getgrnam("wheel").gr_gid)
+        except (KeyError, PermissionError) as e:
+            log("the socket stays root-only:", e)
+        srv.listen(8)
+        srv.setblocking(False)
+        wake_r, wake_w = os.pipe()
+        os.set_blocking(wake_w, False)
+        signal.set_wakeup_fd(wake_w)
+
+        def quit_(*_):
+            self.stop = True
+        signal.signal(signal.SIGTERM, quit_)
+        signal.signal(signal.SIGINT, quit_)
+        self.graphics()                              # note this boot's graphics mode
+        log("Computer Manager", self.version, "ready; Legion driver:", self.hw.legion() or "not loaded")
+        try:
+            if self.hw.is_legion():
+                automation.take_over()
+            if self.power.on():
+                self.power.start()
+        except Exception as e:                       # whatever it is, the login screen mustn't wait for it
+            log("power automation:", repr(e))
+        self.ready()
+        self.limits_at_start()
+        try:
+            self.hw.allow_serial()
+        except OSError as e:
+            log("Fn+N can't show the serial number:", e)
+        next_hold = next_limits = next_tuning = next_power = 0
+        while not self.stop:
+            ready = select.select([srv, wake_r], [], [], power.CHECK if self.power.on() else HOLD_CHECK if self.hold else LIMITS_CHECK if self.keeper
+                                  else tuning.CHECK if self.tuner.busy() else None)[0]
+            if srv in ready:
+                try:
+                    self.talk(srv.accept()[0])
+                except BlockingIOError:
+                    pass
+            if self.hold and time.monotonic() >= next_hold:
+                self.hold_step()
+                next_hold = time.monotonic() + HOLD_CHECK
+            if self.keeper and time.monotonic() >= next_limits:
+                self.limits_step()
+                next_limits = time.monotonic() + LIMITS_CHECK
+            if self.power.on() and time.monotonic() >= next_power:
+                try:
+                    self.power.step()
+                except Exception as e:
+                    log("power automation:", repr(e))
+                next_power = time.monotonic() + power.CHECK
+            if self.tuner.busy() and time.monotonic() >= next_tuning:
+                try:
+                    self.tuner.step()
+                except Exception as e:                   # one odd reply from a driver never stops the service
+                    log("tuning:", repr(e))
+                next_tuning = time.monotonic() + tuning.CHECK
+        if self.keeper:
+            self.keeper.off()
+        self.tuner.stop()
+        if self.hold:                                # never leave the fans roaring with nobody in charge
+            self.fans_off()
+        srv.close()
+        os.unlink(SOCK)
+
+
+if __name__ == "__main__":
+    Service().run()

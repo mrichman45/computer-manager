@@ -1,7 +1,7 @@
 #!/bin/sh
 # rtx-hdmi-audio: the RTX's HDMI/DisplayPort audio on (sound through a monitor) or off (lets the RTX power down)
 # Usage: rtx-hdmi-audio on | off | toggle | status
-# Part of Laptop Control (Legion). Its udev rule removes the device at boot unless $FLAG exists.
+# Part of Computer Manager (Legion). Its udev rule removes the device at boot unless $FLAG exists.
 FLAG=/etc/rtx-hdmi-audio
 GPU=/sys/bus/pci/devices/0000:01:00.0
 AUD=/sys/bus/pci/devices/0000:01:00.1

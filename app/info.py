@@ -1,10 +1,10 @@
-"""What the app's pages show about the laptop itself: processor, memory, drives, battery, model. Read by laptopctl in your
+"""What the app's pages show about the laptop itself: processor, memory, drives, battery, model. Read by computerctl in your
 own session, from sysfs and /proc only. Nothing here asks the graphics card anything (every sysfs read is hw.rd's)."""
 import glob, os, platform, re
 import hw
 
-PROC = os.environ.get("LAPTOP_CONTROL_PROC", "/proc")
-OS_RELEASE = os.environ.get("LAPTOP_CONTROL_OS_RELEASE", "/etc/os-release")
+PROC = os.environ.get("COMPUTER_MANAGER_PROC", "/proc")
+OS_RELEASE = os.environ.get("COMPUTER_MANAGER_OS_RELEASE", "/etc/os-release")
 
 
 def text(path):

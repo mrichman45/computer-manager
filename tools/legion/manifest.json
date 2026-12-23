@@ -1,0 +1,31 @@
+{
+  "_help": "The Legion's drive repair script; the other Legion services are in Computer Manager since its 0.6.0. 'root' files are installed with sudo. Placeholder: __NTFS_UUID__ = the NTFS data drive's UUID (found on the laptop). Computer Manager's 'Legion services' check installs missing files and saves laptop edits back here.",
+  "files": [
+    {
+      "src": "ntfs-autofix.sh",
+      "dest": "/usr/local/sbin/ntfs-autofix.sh",
+      "mode": "755",
+      "root": true,
+      "after": "sudo /usr/local/sbin/ntfs-autofix.sh --install"
+    }
+  ],
+  "enable": [
+    "legiond.service",
+    "legiond-onresume.service"
+  ],
+  "disable": [
+    "legiond-cpuset.timer",
+    "nvidia-powerd.service"
+  ],
+  "enable_user": [],
+  "packages": [
+    "power-profiles-daemon",
+    "libpulse",
+    "libnotify",
+    "jq",
+    "kdialog",
+    "ntfsprogs",
+    "smartmontools",
+    "nvidia-prime"
+  ]
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# legion-session: run by Laptop Control in your session (it was a service of its own until 0.11.0)
+# legion-session: run by Computer Manager in your session (it was a service of its own until 0.11.0)
 #   1. Headset audio (Bluetooth or USB): switch sound and mic to the headset when it
 #      connects, back to the speakers and built-in mic when it disconnects, and wake
 #      the speaker amps on the way back
@@ -13,7 +13,7 @@
 #      on the other GPU once no game is running (was the steam-power-watch service)
 #   6. app menu: when a game or emulator is installed, updated or removed, runs gpu-app --auto
 #      so it starts on the right GPU (was gpu-app-auto.path)
-grep -qi legion "${LAPTOP_CONTROL_DMI:-/sys/class/dmi/id/product_version}" 2>/dev/null || { echo "legion-session: this only works on a Legion" >&2; exit 1; }
+grep -qi legion "${COMPUTER_MANAGER_DMI:-/sys/class/dmi/id/product_version}" 2>/dev/null || { echo "legion-session: this only works on a Legion" >&2; exit 1; }
 PCI="pci-0000_00_1f.3"
 SPEAKERS="alsa_output.$PCI.analog-stereo"
 CARD="alsa_card.$PCI"
@@ -32,7 +32,7 @@ HEAL_CONFIGS=yes                                     # no = never write audio co
 STEAM_WATCH=yes                                      # no = never restart Steam when the charger changes
 MENU_WATCH=yes                                       # no = don't re-run gpu-app --auto when the app menu changes
 # Your own values go here, not above: an update replaces this script
-[[ -r $HOME/.config/laptop-control/legion-session.conf ]] && . "$HOME/.config/laptop-control/legion-session.conf"
+[[ -r $HOME/.config/computer-manager/legion-session.conf ]] && . "$HOME/.config/computer-manager/legion-session.conf"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/legion-session"
 STAMP="$STATE/last-update"
 AUTO_FLAG="$STATE/auto-call"                         # present while call mode was switched on automatically
@@ -325,7 +325,7 @@ update_prompt() {
     case $? in
       0) break ;;
       1) sleep 3600
-         # updated in the meantime, such as with Laptop Control's System update
+         # updated in the meantime, such as with Computer Manager's System update
          [[ $(cat "$STAMP" 2>/dev/null) == "$before" ]] || { log "already updated"; return; } ;;
       *) date +%s > "$STAMP"; log "update skipped"; return ;;
     esac
@@ -337,7 +337,7 @@ paru -Syu
 status=$?
 echo
 if [ $status -eq 0 ]; then echo "Update finished."; else echo "Update stopped with an error (code $status). Read the messages above."; fi
-command -v laptopctl >/dev/null && laptopctl updated $status
+command -v computerctl >/dev/null && computerctl updated $status
 read -rp "Press Enter to close this window."'
 }
 

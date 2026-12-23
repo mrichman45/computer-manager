@@ -1,0 +1,26 @@
+# Nyarch-style Plasma login splash. Uses the pictures from plymouth-theme-nyarch-logo
+# (install that first, from ../plymouth). Build from this folder with: makepkg -si
+pkgname=plasma-splash-nyarch
+pkgver=1.0
+pkgrel=3
+pkgdesc="Nyarch-style Plasma login splash (Nyarch logo cycling faces, scrolling loading bar)"
+arch=('any')
+license=('GPL-3.0-only')
+depends=('plasma-workspace' 'kirigami' 'plymouth-theme-nyarch-logo')
+makedepends=('imagemagick')
+source=()
+
+package() {
+  local dest="$pkgdir/usr/share/plasma/look-and-feel/org.nyarch.splash"
+  install -d "${dest%/*}"
+  cp -r "$startdir/org.nyarch.splash" "$dest"
+  find "$dest" -type d -exec chmod 755 {} + ; find "$dest" -type f -exec chmod 644 {} +
+  # Thumbnail for System Settings, made from the installed Nyarch art at build time.
+  mkdir -p "$dest/contents/previews"
+  local art=/usr/share/plymouth/themes/nyarch-logo
+  magick -size 640x400 xc:black \
+    \( "$art/no-face-nyarch-logo-1440p.png" "$art/nyarch-logo-face-gt-w-lt-1440p.png" -background none -flatten -resize 300x \) \
+    -gravity center -geometry +0-40 -composite \
+    \( "$art/password-box-1440p.png" -resize 170x \) -gravity center -geometry +0+40 -composite \
+    "$dest/contents/previews/splash.png"
+}

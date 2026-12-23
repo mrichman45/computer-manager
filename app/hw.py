@@ -1,4 +1,4 @@
-"""Laptop Control's hardware layer: the Legion driver (PNP0C09:00) and ideapad_acpi (VPC2004:00) files in sysfs,
+"""Computer Manager's hardware layer: the Legion driver (PNP0C09:00) and ideapad_acpi (VPC2004:00) files in sysfs,
 and MSI's embedded controller through msi-ec (the full driver from github.com/BeardOverflow/msi-ec; tested against its source).
 Everything goes by which files exist, so other Lenovo laptops (such as the V14 G5 IRL, 83HD) get what their drivers offer.
 
@@ -7,7 +7,7 @@ card's except the three values the kernel answers from its own memory (RTX_SAFE)
 notify_dgpu file, which does wake the card, is only used by power.py, when the card is missing at boot and after sleep."""
 import glob, json, os, subprocess, time
 
-SYS = os.environ.get("LAPTOP_CONTROL_SYS", "/sys")
+SYS = os.environ.get("COMPUTER_MANAGER_SYS", "/sys")
 RTX_SAFE = ("vendor", "class", "power/runtime_status")
 
 MODES = {1: "quiet", 2: "balanced", 3: "performance", 255: "custom", 224: "extreme"}
@@ -33,17 +33,17 @@ SWITCHES = {
     "usb_charging": [("ideapad", "usb_charging", False)],
 }
 
-# Laptops where a mode only raises a flag and Lenovo's table in the BIOS has the limits; laptopctld applies it (limits.py)
+# Laptops where a mode only raises a flag and Lenovo's table in the BIOS has the limits; computerctld applies it (limits.py)
 TABLE_LIMITS = ("83HD",)
 THERMALD = "/usr/lib/systemd/system/thermald.service"       # does the same job, so the two must not run together
-SYSTEMCTL = os.environ.get("LAPTOP_CONTROL_SYSTEMCTL", "/usr/bin/systemctl")
+SYSTEMCTL = os.environ.get("COMPUTER_MANAGER_SYSTEMCTL", "/usr/bin/systemctl")
 
 # The Legion's own extras (app/legion/), moved here from stability-tester. Other laptops never get them.
-ROOT = os.environ.get("LAPTOP_CONTROL_ROOT", "")            # tests
-STATE = os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control")
-RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
+ROOT = os.environ.get("COMPUTER_MANAGER_ROOT", "")            # tests
+STATE = os.environ.get("COMPUTER_MANAGER_STATE", "/var/lib/computer-manager")
+RUN = os.environ.get("COMPUTER_MANAGER_RUN", "/run/computer-manager")
 DEBOUNCE = f"{STATE}/debounce.json"                         # the keyboard filter's options
-FILTER_UNIT = "laptop-control-debounce.service"
+FILTER_UNIT = "computer-manager-debounce.service"
 FILTER_MS = (20, 100, 45)                                   # lowest, highest, normal
 LEGION_KEYS = ("camera", "rtx_audio", "keyboard_filter")
 LEGION_UNITS = {"keyboard_filter": FILTER_UNIT}
@@ -340,11 +340,11 @@ class Laptop:
         return {"available": True, "on": self.unit_runs(FILTER_UNIT), "ms": self.filter_ms()}
 
     def job(self, name):
-        """Something this service may not do itself; see laptop-control-job."""
+        """Something this service may not do itself; see computer-manager-job."""
         if not self.is_legion():
             raise Refused("this only works on a Legion")
         try:
-            self.systemctl("start", f"laptop-control-job@{name}.service", timeout=60)
+            self.systemctl("start", f"computer-manager-job@{name}.service", timeout=60)
         except Refused as e:
             try:
                 with open(f"{RUN}/job-error") as f:
@@ -509,7 +509,7 @@ class Laptop:
                 "bios": rd_safe(f"{d}/bios_version") or "", "legion": self.is_legion()}
 
     def read_files(self):
-        """Every driver file the service reads, for `laptopctl check`."""
+        """Every driver file the service reads, for `computerctl check`."""
         files = []
         for key in SWITCHES:
             p, _ = self.switch_file(key)

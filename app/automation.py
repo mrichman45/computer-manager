@@ -1,15 +1,15 @@
 """The settings of the Legion's automation, for power.py, the headset script and the Automation page. NAME=value lines in two
-files, so changes made by hand and in the app are the same thing: /etc/laptop-control/automation.conf for power modes and
-battery, ~/.config/laptop-control/legion-session.conf for what runs in your session."""
+files, so changes made by hand and in the app are the same thing: /etc/computer-manager/automation.conf for power modes and
+battery, ~/.config/computer-manager/legion-session.conf for what runs in your session."""
 import os
 from moves import SETTING, settings, value
 
-ROOT = os.environ.get("LAPTOP_CONTROL_ROOT", "")
-HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
-CONF = f"{ROOT}/etc/laptop-control/automation.conf"
-SESSION_CONF = f"{HOME}/.config/laptop-control/legion-session.conf"
-SESSION_SCRIPT = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/legion/legion-session"
-OLD_CONFS = [f"{ROOT}/etc/laptop-control/{n}.conf" for n in ("legion-system", "legion-power")]        # until 0.11.0
+ROOT = os.environ.get("COMPUTER_MANAGER_ROOT", "")
+HOME = os.environ.get("COMPUTER_MANAGER_HOME", os.path.expanduser("~"))
+CONF = f"{ROOT}/etc/computer-manager/automation.conf"
+SESSION_CONF = f"{HOME}/.config/computer-manager/legion-session.conf"
+SESSION_SCRIPT = os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager") + "/legion/legion-session"
+OLD_CONFS = [f"{ROOT}/etc/computer-manager/{n}.conf" for n in ("legion-system", "legion-power")]        # until 0.11.0
 SYSTEM = dict(QUIET_CAP="2200000", BALANCED_CAP="3800000", RED_PL1="125", PERF_BOOST="yes", BOOST_ON="80", BOOST_OFF="75", PERF_FULLSPEED="no",
               FAN_CONTROL="yes", SYNC_PROFILE="yes", POWERD_ON_AC="yes", DGPU_WAKE="yes", WAKE_ALWAYS="no", HDMI_AUTO="yes", TUNABLES="yes",
               PCI_RPM="yes", AUDIO_PS="yes", WRITEBACK="yes", NVME_RPM="no", USB_RPM="no", SKIP_DRIVERS="nvidia nvidia_drm",
@@ -127,7 +127,7 @@ def new_text(name, new):
             raise ValueError("the fans have to go back to normal at a lower temperature than they speed up at")
     if name == "RED_PL1" and 0 < new < 55:
         raise ValueError("less than 55 W makes no sense here; 0 leaves it alone")
-    had = text(SESSION_CONF if group == "session" else CONF) or "# Your settings, on top of Laptop Control's own.\n"
+    had = text(SESSION_CONF if group == "session" else CONF) or "# Your settings, on top of Computer Manager's own.\n"
     keep = [l for l in had.splitlines() if not ((m := SETTING.match(l.strip())) and m[1] == name)]
     return "\n".join(keep + [f"{name}={word}"]) + "\n"
 

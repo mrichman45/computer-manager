@@ -21,7 +21,7 @@ Fn+R, Fn+Esc, Fn+PrtSc and Fn+N arrive on the "Legion WMI hotkeys" input device
 user access to that device and to "Ideapad extra buttons" (Fn+F4 KEY_MICMUTE, Fn+F8 KEY_RFKILL,
 Fn+F10 KEY_TOUCHPAD_ON/_OFF); neither carries ordinary typing. Fn+Q sends no key: its mode change
 shows in platform_profile.
-Runs as the user (laptop-control-fn.service). Standard library only.
+Runs as the user (computer-manager-fn.service). Standard library only.
 """
 import glob, json, os, select, shutil, struct, subprocess, sys, time
 
@@ -264,7 +264,7 @@ def main():
             last_mode = mode
             icon, text = MODES.get(mode, ("speedometer", f"Power mode: {mode}"))
             osd(icon, text)
-        fn = read(FN_LOCK)                              # Fn+Esc, or the switch in Laptop Control
+        fn = read(FN_LOCK)                              # Fn+Esc, or the switch in Computer Manager
         if fn in ("0", "1"):
             if last_fn in ("0", "1") and fn != last_fn:
                 osd("input-keyboard", "Fn Lock on" if fn == "1" else "Fn Lock off")

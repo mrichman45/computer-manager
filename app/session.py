@@ -1,17 +1,17 @@
-"""The parts of Laptop Control that run in your own session. One service (laptop-control-session) starts and watches them;
-this has the list and the on/off settings, for that service and for laptopctl. Until 0.11.0 each was a service of its own."""
+"""The parts of Computer Manager that run in your own session. One service (computer-manager-session) starts and watches them;
+this has the list and the on/off settings, for that service and for computerctl. Until 0.11.0 each was a service of its own."""
 import json, os
 
-HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
-LIB = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control")
-FILE = f"{HOME}/.config/laptop-control/session.json"
+HOME = os.environ.get("COMPUTER_MANAGER_HOME", os.path.expanduser("~"))
+LIB = os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager")
+FILE = f"{HOME}/.config/computer-manager/session.json"
 UNITS = f"{HOME}/.config/systemd/user"
-UNIT = "laptop-control-session.service"
+UNIT = "computer-manager-session.service"
 # key: (command, only on a Legion, start again even after a normal end, settings file that needs a restart)
 PARTS = {
     "lenovo_keys": (["python3", f"{LIB}/legion/legion-fn"], True, False, None),
     "keyboard_light": (["python3", f"{LIB}/legion/keyboard-light", "run"], True, False, None),
-    "legion_session": ([f"{LIB}/legion/legion-session"], True, True, f"{HOME}/.config/laptop-control/legion-session.conf"),
+    "legion_session": ([f"{LIB}/legion/legion-session"], True, True, f"{HOME}/.config/computer-manager/legion-session.conf"),
     "auto_close": (["python3", f"{LIB}/auto-close"], False, False, None),
 }
 OLD = {"lenovo_keys": ("graphical-session.target", "laptop-control-fn.service"), "keyboard_light": ("graphical-session.target", "laptop-control-light.service"),
@@ -23,7 +23,7 @@ def old_link(key):
 
 
 def own_copy(key):
-    """Checkup's service of the same name, from before `laptopctl transfer`: that one still does the work"""
+    """Checkup's service of the same name, from before `computerctl transfer`: that one still does the work"""
     return os.path.exists(f"{UNITS}/{OLD[key][1]}")
 
 

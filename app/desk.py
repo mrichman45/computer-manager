@@ -2,12 +2,11 @@
 game starts. Everything here runs as you."""
 import json, os, re, shlex, shutil, subprocess, time
 
-HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
-CLOSE = f"{HOME}/.config/laptop-control/auto-close.json"
-CLOSE_UNIT = "laptop-control-autoclose.service"
-PACMAN_LOG = os.environ.get("LAPTOP_CONTROL_PACMAN_LOG", "/var/log/pacman.log")
+HOME = os.environ.get("COMPUTER_MANAGER_HOME", os.path.expanduser("~"))
+CLOSE = f"{HOME}/.config/computer-manager/auto-close.json"
+PACMAN_LOG = os.environ.get("COMPUTER_MANAGER_PACMAN_LOG", "/var/log/pacman.log")
 VRR = ("never", "always", "automatic")                   # libkscreen's numbers for them
-NEVER_CLOSE = re.compile(r"steam|laptop-control|kwin|plasmashell|plasma|polkit|kdeconnect|xdg|kaccess|ksmserver", re.I)
+NEVER_CLOSE = re.compile(r"steam|computer-manager|kwin|plasmashell|plasma|polkit|kdeconnect|xdg|kaccess|ksmserver", re.I)
 
 
 def run(*cmd, timeout=10, **kw):
@@ -86,7 +85,7 @@ def updates():
 
 
 STATES = os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state"
-UPDATED = f"{STATES}/laptop-control/updated"             # when System Update last finished; the app waits for it
+UPDATED = f"{STATES}/computer-manager/updated"             # when System Update last finished; the app waits for it
 CACHY = f"{STATES}/arch-update"                          # Cachy-Update keeps the name of the program it comes from
 WEEKLY = ("legion-session", "msi-session")               # their weekly reminder counts from the time in last-update
 DISCOVER = ("/", "org.kde.discover.NotifyNotifier")      # what Discover tells KDE's update icon after an update
@@ -107,7 +106,7 @@ def cachy():
 
 
 def updaters():
-    """The names of the updaters on this laptop, the ones that install from Laptop Control first"""
+    """The names of the updaters on this laptop, the ones that install from Computer Manager first"""
     found = [name for tool, name in UPDATERS if shutil.which(tool)]
     if "Cachy-Update" in found and "Arch-Update" in found:      # one package, two commands
         found.remove("Arch-Update")
@@ -191,10 +190,11 @@ def tell_reminders(worked):
     return {"told": told, "left": left}
 
 
-# ---------- Laptop Control itself, and firmware ----------
+# ---------- Computer Manager itself, and firmware ----------
 
-SOURCE = f"{HOME}/.local/src/laptop-control"             # where makepkg -si is run
-VERSION_FILE = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/VERSION"
+# where makepkg -si is run; the folder may still have its old name
+SOURCE = next((d for d in (f"{HOME}/.local/src/computer-manager", f"{HOME}/.local/src/laptop-control") if os.path.isdir(f"{d}/.git")), f"{HOME}/.local/src/computer-manager")
+VERSION_FILE = os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager") + "/VERSION"
 
 
 def git(*a, timeout=30):
@@ -206,10 +206,10 @@ def number_of(version):
 
 
 def self_check():
-    """Laptop Control's own newest version on GitHub: {"installed", "latest", "available", "changes"}"""
+    """Computer Manager's own newest version on GitHub: {"installed", "latest", "available", "changes"}"""
     installed = (lines(VERSION_FILE) or [""])[0]
     if not os.path.isdir(f"{SOURCE}/.git"):
-        raise ValueError(f"the copy Laptop Control was installed from isn't in {SOURCE}")
+        raise ValueError(f"the copy Computer Manager was installed from isn't in {SOURCE}")
     r = git("fetch", "--quiet", "origin", "main")
     if r.returncode:
         raise ValueError("GitHub: " + (r.stderr.strip().splitlines() or ["no answer"])[-1])
@@ -224,7 +224,7 @@ def self_update():
     if not shutil.which("konsole"):
         raise ValueError("Konsole isn't installed")
     launch("konsole", "-e", "bash", "-c", f'cd {shlex.quote(SOURCE)} && git switch main && git pull --ff-only && makepkg -si '
-           '&& echo && echo "Done. Close and reopen Laptop Control."; read -rp "Press Enter to close."')
+           '&& echo && echo "Done. Close and reopen Computer Manager."; read -rp "Press Enter to close."')
 
 
 def firmware():
@@ -257,7 +257,7 @@ def new_configs():
 
 # What an update leaves behind. The same things Cachy-Update asks about at the end, found the same way and with its settings.
 
-CACHE = os.environ.get("LAPTOP_CONTROL_CACHE", "/var/cache/pacman/pkg")
+CACHE = os.environ.get("COMPUTER_MANAGER_CACHE", "/var/cache/pacman/pkg")
 MODULES = "/usr/lib/modules"
 ETC = "/etc"
 
@@ -382,7 +382,7 @@ def update_terminal():
     cmd = update_command()[1]
     if not shutil.which("konsole"):
         raise ValueError(f"Konsole isn't installed; in a terminal: {cmd}")
-    launch("konsole", "-e", "bash", "-c", f'{cmd}; laptopctl updated $?; echo; read -rp "Press Enter to close."', after="laptopctl updated 1")
+    launch("konsole", "-e", "bash", "-c", f'{cmd}; computerctl updated $?; echo; read -rp "Press Enter to close."', after="computerctl updated 1")
 
 
 # ---------- close apps when a game starts ----------

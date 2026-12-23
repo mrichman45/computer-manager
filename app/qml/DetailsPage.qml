@@ -23,5 +23,5 @@ Sheet {
             onClicked: app.copy(app.device.map(function (d) { return d.name + ": " + d.value }).join("\n"))
         }
     }
-    QQC2.Label { text: "Laptop Control " + (app.st.version || ""); color: app.dim }
+    QQC2.Label { text: "Computer Manager " + (app.st.version || ""); color: app.dim }
 }

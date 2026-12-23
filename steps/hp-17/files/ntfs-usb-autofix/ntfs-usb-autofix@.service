@@ -1,0 +1,7 @@
+[Unit]
+Description=Clear the NTFS in-use mark on /dev/%i
+# Started by 90-ntfs-usb-autofix.rules when an NTFS USB drive is plugged in.
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "ntfsfix -n /dev/%i >/dev/null 2>&1 || ntfsfix -d /dev/%i"

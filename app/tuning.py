@@ -1,4 +1,4 @@
-"""The Legion's own tuning: power limits, a fan curve and the RTX's clocks. laptopctld runs it.
+"""The Legion's own tuning: power limits, a fan curve and the RTX's clocks. computerctld runs it.
 
 Limits and curve belong to Custom mode. In the other modes power.py and the firmware decide, so the two never set
 the same thing. The driver (legion_laptop) keeps every power limit inside the range the firmware gives for the mode, and
@@ -13,8 +13,8 @@ FILE = f"{STATE}/tuning.json"
 BEFORE = f"{RUN}/tuning-before"                          # Lenovo's values, from before the first change in this Custom session
 GPU_RESULT = f"{RUN}/gpu-tuning.json"                    # what legion/gpu-tuning found
 GPU_MARK = f"{STATE}/gpu-clocks-running"                 # the boot that runs with other clocks; left behind by a crash
-GPU_UNIT = "laptop-control-gpu.service"
-BOOT_ID = os.environ.get("LAPTOP_CONTROL_BOOT_ID", "/proc/sys/kernel/random/boot_id")
+GPU_UNIT = "computer-manager-gpu.service"
+BOOT_ID = os.environ.get("COMPUTER_MANAGER_BOOT_ID", "/proc/sys/kernel/random/boot_id")
 SETTLE = 4                                               # seconds after a mode change until the firmware has finished; then one extra look
 CHECK, AGAIN, AWAKE = 3, 30, 3                           # seconds between looks, between re-reads; looks the RTX has to be awake
 
