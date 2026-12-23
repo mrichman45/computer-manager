@@ -36,6 +36,7 @@
   laptopctl screen [rate HZ | vrr never|always|automatic]   the built-in screen
   laptopctl checkup                                     open Checkup, for the hardware tests
   laptopctl updates | laptopctl update                  list waiting updates | install them in Konsole
+  laptopctl updated                                     you updated another way: tell the update reminders
   laptopctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
   laptopctl kbd-light 0..3                              MSI: the keyboard's light
   laptopctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
@@ -434,8 +435,13 @@ def desktop(a, as_json):
                       f"{', '.join(map(str, r['screen']['rates']))}), adaptive refresh rate: {r['screen']['vrr'] or 'not offered'}")
     if a[0] == "update":
         return answer(as_json, desk.update_terminal, lambda r: "Konsole is updating.")
+    if a[0] == "updated":
+        def words(r):
+            left = f"{r['left']} updates are still waiting. " if r["left"] else ""
+            return "\n" + left + (f"Told {', '.join(r['told'])}." if r["told"] else "Done.")
+        return answer(as_json, lambda: desk.tell_reminders(a[1:] in ([], ["0"])), words)
     if a[1:] == ["history"]:
-        return answer(as_json, lambda: {"history": desk.history()}, lambda r: "\n".join(f"{h['date']}: {h['count']} packages" for h in r["history"]))
+        return answer(as_json, lambda: {"history": desk.history(), "known": desk.known(), "finished": desk.finished()}, lambda r: "\n".join(f"{h['date']}: {h['count']} packages" for h in r["history"]))
     return answer(as_json, lambda: {"updates": desk.updates(), "history": desk.history()},
                   lambda r: "\n".join(f"{u['name']} {u['old']} -> {u['new']}" for u in r["updates"]) or "Everything is up to date.")
 
@@ -651,7 +657,7 @@ def main(argv):
     if a == ["checkup"]:
         import desk
         return answer(as_json, lambda: desk.launch("checkup"), lambda r: "Checkup is opening.")
-    if a[0] in ("screen", "updates", "update"):
+    if a[0] in ("screen", "updates", "update", "updated"):
         return desktop(a, as_json)
     if a == ["transfer"]:
         return transfer()

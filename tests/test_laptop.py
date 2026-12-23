@@ -942,6 +942,43 @@ class Desk(LegionBase):
         self.assertEqual(desk.history(), [dict(date="2026-12-20", count=2, names=["b", "d"]), dict(date="2026-12-13", count=1, names=["a"])])
         desk.PACMAN_LOG = old
 
+    def test_update_tells_the_reminders(self):
+        state, runtime = f"{TMP}/state", f"{TMP}/runtime"
+        old = desk.STATES, desk.UPDATED, desk.CACHY, desk.shutil.which, os.environ.get("XDG_RUNTIME_DIR")
+        have = {"konsole", "cachy-update", "plasma-discover", "paru"}
+        desk.STATES, desk.UPDATED, desk.CACHY = state, f"{state}/laptop-control/updated", f"{state}/arch-update"
+        desk.shutil.which = lambda t: t if t in have else None
+        os.environ["XDG_RUNTIME_DIR"] = runtime
+        stamp, ran = f"{state}/legion-session/last-update", lambda word: [c for c in self.ran if word in " ".join(c)]
+        try:
+            put(stamp, "5"); put(f"{runtime}/arch-update/notif_param", "42\n"); put(f"{state}/arch-update/last_updates_check", "mesa 1 -> 2\n")
+            # cancelled: updates are left, so nothing counts as done and the notification stays
+            self.replies["checkupdates"] = (0, "mesa 1 -> 2\n", "")
+            self.assertIn("1 updates are still waiting", self.run_cli("updated", "1")[1])
+            self.assertEqual(open(stamp).read().strip(), "5"); self.assertFalse(ran("CloseNotification")); self.assertTrue(ran("--check"))
+            # no answer from the servers: only a finished update counts
+            self.replies["checkupdates"] = (1, "", "no network")
+            self.run_cli("updated", "1"); self.assertEqual(open(stamp).read().strip(), "5")
+            # everything installed; a package you hold back doesn't count
+            self.replies["checkupdates"] = (0, "linux 3 -> 4 [ignored]\n", ""); put(f"{state}/arch-update/last_updates_check", "")
+            out = self.run_cli("updated", "0")[1]
+            self.assertIn("weekly reminder, Cachy-Update, KDE's update icon", out)
+            self.assertGreater(int(open(stamp).read()), 5); self.assertGreater(desk.finished(), 5)
+            self.assertEqual(ran("CloseNotification")[0][-1], "42"); self.assertIn("org.kde.discover.NotifyNotifier", self.ran[-1])
+            self.assertFalse(os.path.exists(f"{state}/msi-session"))
+            # what Cachy-Update already found
+            self.assertIsNone(desk.known())
+            put(f"{state}/arch-update/last_updates_check_packages", "mesa 1 -> 2\n"); put(f"{state}/arch-update/last_updates_check_flatpak", "org.x.App\n")
+            put(f"{state}/arch-update/last_updates_check_time", "1700000000\n2023\n")
+            self.assertEqual(desk.known(), dict(time=1700000000, updates=[dict(name="mesa", old="1", new="2"), dict(name="org.x.App", old="", new="")]))
+            # it installs with Cachy-Update if it's there, and always reports back
+            self.run_cli("update"); self.assertIn("cachy-update; laptopctl updated $?", " ".join(self.ran[-1]))
+            have.clear(); have.add("konsole"); self.run_cli("update"); self.assertIn("sudo pacman -Syu; laptopctl updated $?", " ".join(self.ran[-1]))
+            self.assertIsNone(desk.known())
+        finally:
+            desk.STATES, desk.UPDATED, desk.CACHY, desk.shutil.which = old[:4]
+            os.environ.pop("XDG_RUNTIME_DIR") if old[4] is None else os.environ.update(XDG_RUNTIME_DIR=old[4])
+
     UNITS = ("app-org.mozilla.firefox@1f2e.service loaded active running x\napp-discord-4242.scope loaded active running x\napp-discord@autostart.service loaded active running x\n"
              "app-steam@ab.service loaded active running x\napp-org.kde.kdeconnect.daemon@autostart.service loaded active running x\napp-my\\\\x2dapp-77.scope loaded active running x\n")
 

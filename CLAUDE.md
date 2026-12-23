@@ -36,6 +36,10 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   `info.py` (cpu, memory, drives, battery, model), `desk.py` (screen, updates, auto close), `games.py`, `macros.py` (what a macro may be),
   `auto-close`, `legion/macro-keys` (EVIOCSKEYCODE_V2 on the c988 keyboard: number pad keys become KEY_MACRO codes 0x290 + digit; never grabs it).
   Colors per key: `[looks.NAME.keys]`, light's two-digit name = color; they belong to one look and never mix with a lower layer's.
+- 0.9.1: System update settles the update reminders. The Konsole script ends with `laptopctl updated $?` -> `desk.tell_reminders()`: Cachy-Update
+  (`--check`, closes its open notification when nothing is left; it's also the installer if present; state in `~/.local/state/arch-update`), KDE's
+  Discover notifier (signal `org.kde.discover.NotifyNotifier`), and `last-update` of legion-session/msi-session. The weekly one only counts when
+  nothing is left (held back packages aside).
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
@@ -68,7 +72,8 @@ while it's there.
 MSI GF75 (0.8.0): nothing yet, only a simulated msi-ec. Which side Fn is on from the factory, whether the modes survive a restart, and
 the names of its fans and battery are unknown.
 
-0.9.0: nothing yet. Above all macro-keys (does the c988 accept the new codes, do they come back, does recording get the right codes on Wayland),
+0.9.0: on the V14 `status`, `info` and `screen` work, and Performance gives 26 W (2026-12-23). Not yet: the window there, 0.9.1's reminders, and on the
+Legion everything, above all macro-keys (does the c988 accept the new codes, do they come back, does recording get the right codes on Wayland),
 adaptive refresh rate, auto close's app names, icons in the user's theme.
 
 0.7.0's keyboard lighting works on the Legion (2026-12-22, also after a restart without keyfx). Not confirmed: Fn+Space, after sleep.
@@ -79,7 +84,7 @@ came for 1 of 2 presses, so since 0.5.2 legion-fn watches `fn_lock` itself. The 
 nvidia-powerd running. Open: 0.6.0's move of legion-system and legion-session, Fn+Esc's pop-up in 0.5.2, RTX HDMI audio, the app window and the widget.
 V14 (0.2.0, 2026-12-22): install, service, status, and changing mode, Fn lock and charge limit work from the terminal; it
 offers `conservation_mode`, `fn_lock`, `usb_charging`. The owner approved 0.2.1's KDE power profile sync after trying it.
-Open: the app, the widget, and 0.5.0's power limits (26 W in Performance, also after Balanced? do SEN1 and SEN2 exist as
+Open: the app, the widget, and 0.5.0's power limits (still 26 W after going to Balanced and back? do SEN1 and SEN2 exist as
 thermal zones?).
 
 RTX lost by the NVIDIA driver on the Legion (2026-12-22, driver 620.85.02): stuck "active", `nvidia-smi` "No devices

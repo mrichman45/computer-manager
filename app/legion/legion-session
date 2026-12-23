@@ -317,13 +317,16 @@ audio_loop() {
 
 # ---------- 3. weekly update reminder ----------
 update_prompt() {
+  local before; before=$(cat "$STAMP" 2>/dev/null)
   while true; do
     kdialog --title "Weekly update" --yes-label "Update now" --no-label "Remind me in 1 hour" \
       --cancel-label "Skip this week" \
       --yesnocancel "Time for the weekly system update (repo packages + AUR).\n\nClose games and save your work first."
     case $? in
       0) break ;;
-      1) sleep 3600 ;;
+      1) sleep 3600
+         # updated in the meantime, such as with Laptop Control's System update
+         [[ $(cat "$STAMP" 2>/dev/null) == "$before" ]] || { log "already updated"; return; } ;;
       *) date +%s > "$STAMP"; log "update skipped"; return ;;
     esac
   done
@@ -334,6 +337,7 @@ paru -Syu
 status=$?
 echo
 if [ $status -eq 0 ]; then echo "Update finished."; else echo "Update stopped with an error (code $status). Read the messages above."; fi
+command -v laptopctl >/dev/null && laptopctl updated $status
 read -rp "Press Enter to close this window."'
 }
 

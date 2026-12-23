@@ -160,7 +160,8 @@ class Harness(QObject):
         if cmd == "laptopctl screen --json":
             return json.dumps({"ok": True, "screen": {"name": "eDP-1", "hz": 240, "rates": [60, 165, 240], "size": "2560 × 1600", "vrr": "automatic"}})
         if cmd.startswith("laptopctl updates"):
-            return json.dumps({"ok": True, "updates": [{"name": "linux-cachyos", "old": "7.4.1-1", "new": "7.4.2-1"}, {"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}],
+            return json.dumps({"ok": True, "finished": 0, "known": {"time": 1798000000, "updates": [{"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}, {"name": "org.x.App", "old": "", "new": ""}]},
+                               "updates": [{"name": "linux-cachyos", "old": "7.4.1-1", "new": "7.4.2-1"}, {"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}],
                                "history": [{"date": "2026-12-20", "count": 64, "names": ["mesa", "qt6-base", "nvidia-utils"]}, {"date": "2026-12-13", "count": 1, "names": ["firefox"]}]})
         if cmd == "laptopctl autoclose --json":
             return json.dumps({"ok": True, "apps": [{"key": "discord", "label": "Discord", "on": True, "running": True}, {"key": "org.mozilla.firefox", "label": "Firefox", "on": False, "running": True}]})

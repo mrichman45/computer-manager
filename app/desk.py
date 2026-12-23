@@ -1,6 +1,6 @@
 """The parts of the app that belong to your desktop, not the hardware: the built-in screen, updates and closing apps when a
 game starts. Everything here runs as you."""
-import json, os, re, shutil, subprocess
+import json, os, re, shutil, subprocess, time
 
 HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
 CLOSE = f"{HOME}/.config/laptop-control/auto-close.json"
@@ -85,6 +85,78 @@ def updates():
     return out
 
 
+STATES = os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state"
+UPDATED = f"{STATES}/laptop-control/updated"             # when System Update last finished; the app waits for it
+CACHY = f"{STATES}/arch-update"                          # Cachy-Update keeps the name of the program it comes from
+WEEKLY = ("legion-session", "msi-session")               # their weekly reminder counts from the time in last-update
+DISCOVER = ("/", "org.kde.discover.NotifyNotifier")      # what Discover tells KDE's update icon after an update
+
+
+def cachy():
+    return next((t for t in ("cachy-update", "arch-update") if shutil.which(t)), None)
+
+
+def lines(path):
+    try:
+        with open(path) as f:
+            return [x for x in f.read().splitlines() if x.strip()]
+    except OSError:
+        return None
+
+
+def known():
+    """What Cachy-Update found the last time it looked, without asking the servers: {"updates", "time"} or None"""
+    if not cachy():
+        return None
+    parts = [lines(f"{CACHY}/last_updates_check_{p}") for p in ("packages", "aur", "flatpak")]
+    when = lines(f"{CACHY}/last_updates_check_time")
+    if parts[0] is None or not when or not when[0].isdigit():
+        return None
+    out = []
+    for p in sum((p or [] for p in parts), []):
+        w = p.split()
+        out.append({"name": w[0], "old": w[1], "new": w[3]} if len(w) == 4 and w[2] == "->" else {"name": p, "old": "", "new": ""})
+    return {"updates": out, "time": int(when[0])}
+
+
+def finished():
+    t = lines(UPDATED)
+    return int(t[0]) if t and t[0].isdigit() else 0
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def tell_reminders(worked):
+    """After an update: everything that reminds you of updates looks again. Returns what was told, in words."""
+    told, now = [], int(time.time())
+    try:
+        left = len(updates())
+    except ValueError:                                   # no network or no checkupdates: go by how the update ended
+        left = 0 if worked else None
+    if left == 0:
+        for name in WEEKLY:
+            if os.path.isdir(f"{STATES}/{name}"):
+                write(f"{STATES}/{name}/last-update", f"{now}\n")
+                told.append("the weekly reminder")
+    tool = cachy()
+    if tool:
+        run(tool, "--check", timeout=180)                # sets its tray icon and list to what's really left
+        note = lines(f"{os.environ.get('XDG_RUNTIME_DIR', '')}/arch-update/notif_param")
+        if not lines(f"{CACHY}/last_updates_check") and note and note[0].isdigit():
+            run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+                "--method", "org.freedesktop.Notifications.CloseNotification", note[0])
+        told.append("Cachy-Update")
+    if shutil.which("plasma-discover"):                  # KDE's update icon listens for this; Discover sends it too
+        run("gdbus", "emit", "--session", "--object-path", DISCOVER[0], "--signal", DISCOVER[1])
+        told.append("KDE's update icon")
+    write(UPDATED, f"{now}\n")
+    return {"told": told, "left": left}
+
+
 def launch(*cmd):
     if not shutil.which(cmd[0]):
         raise ValueError(f"{cmd[0]} isn't installed")
@@ -94,11 +166,12 @@ def launch(*cmd):
 
 
 def update_terminal():
+    """Cachy-Update itself if it's installed (what its notification starts too), else paru, yay or pacman."""
     tool = next((t for t in ("paru", "yay") if shutil.which(t)), None)
-    cmd = f"{tool} -Syu" if tool else "sudo pacman -Syu"
+    cmd = cachy() or (f"{tool} -Syu" if tool else "sudo pacman -Syu")
     if not shutil.which("konsole"):
         raise ValueError(f"Konsole isn't installed; in a terminal: {cmd}")
-    launch("konsole", "-e", "bash", "-c", f'{cmd}; echo; read -rp "Done. Press Enter to close."')
+    launch("konsole", "-e", "bash", "-c", f'{cmd}; laptopctl updated $?; echo; read -rp "Press Enter to close."')
 
 
 # ---------- close apps when a game starts ----------
