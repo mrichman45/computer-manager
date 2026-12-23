@@ -964,7 +964,7 @@ class Desk(LegionBase):
             out = self.run_cli("updated", "0")[1]
             self.assertIn("weekly reminder, Cachy-Update, KDE's update icon", out)
             self.assertGreater(int(open(stamp).read()), 5); self.assertGreater(desk.finished(), 5)
-            self.assertEqual(ran("CloseNotification")[0][-1], "42"); self.assertIn("org.kde.discover.NotifyNotifier", self.ran[-1])
+            self.assertEqual(ran("CloseNotification")[0][-1], "42"); self.assertTrue(ran("org.kde.discover.NotifyNotifier"))
             self.assertFalse(os.path.exists(f"{state}/msi-session"))
             # what Cachy-Update already found
             self.assertIsNone(desk.known())
@@ -973,11 +973,42 @@ class Desk(LegionBase):
             self.assertEqual(desk.known(), dict(time=1700000000, updates=[dict(name="mesa", old="1", new="2"), dict(name="org.x.App", old="", new="")]))
             # it installs with Cachy-Update if it's there, and always reports back
             self.run_cli("update"); self.assertIn("cachy-update; laptopctl updated $?", " ".join(self.ran[-1]))
-            have.clear(); have.add("konsole"); self.run_cli("update"); self.assertIn("sudo pacman -Syu; laptopctl updated $?", " ".join(self.ran[-1]))
+            self.assertIn("--property=ExecStopPost=laptopctl updated 1", self.ran[-1])
+            have.remove("cachy-update"); n = len(self.ran); self.assertEqual(self.run_cli("update")[0], 1); self.assertEqual(len(self.ran), n)
             self.assertIsNone(desk.known())
         finally:
             desk.STATES, desk.UPDATED, desk.CACHY, desk.shutil.which = old[:4]
             os.environ.pop("XDG_RUNTIME_DIR") if old[4] is None else os.environ.update(XDG_RUNTIME_DIR=old[4])
+
+    def test_leftovers(self):
+        old = desk.CACHE, desk.MODULES, desk.shutil.which, os.environ.get("XDG_CONFIG_HOME")
+        desk.CACHE, desk.MODULES, desk.shutil.which = f"{TMP}/pkg", f"{TMP}/modules", lambda t: t
+        os.environ["XDG_CONFIG_HOME"] = f"{TMP}/conf"
+        try:
+            put(f"{TMP}/modules/{os.uname().release}/vmlinuz", ""); put(f"{TMP}/pkg/mesa-1-1-x86_64.pkg.tar.zst", "x" * 2900000)
+            self.assertIn("Nothing is left over", self.run_cli("leftovers")[1])
+            self.assertIn(("paccache", "-dvk3"), self.ran); self.assertIn(("paccache", "-duvk0"), self.ran)
+            self.replies["paccache"] = (0, "==> Candidate packages:\nmesa-1-1-x86_64.pkg.tar.zst\n==> finished dry run: 1 candidates (disk space saved: 2 MiB)\n", "")
+            self.replies["pacman"] = (0, "meson\nninja\n", "")
+            self.replies["flatpak"] = (0, "\n        ID    Branch  Op\n 1.     org.x.Platform  24  r\n\nProceed with these changes to the system installation? [Y/n]: n\n", "")
+            os.unlink(f"{TMP}/modules/{os.uname().release}/vmlinuz")
+            qs = {q["key"]: q for q in desk.leftovers()}
+            self.assertEqual(list(qs), ["restart", "cache", "orphans", "flatpak"])
+            self.assertIn("1 saved package file, 3 MB. The newest 3 versions", qs["cache"]["about"])     # counted once, though both lists have it
+            self.assertEqual(qs["orphans"]["names"], ["meson", "ninja"]); self.assertEqual(qs["flatpak"]["names"], ["org.x.Platform"])
+            self.assertFalse([c for c in self.ran if c[0] == "pkexec" or "-y" in c])                       # looking removes nothing
+            # only exactly what was shown
+            self.assertEqual(self.run_cli("clean", "orphans", "meson")[0], 1); self.assertFalse([c for c in self.ran if c[0] == "pkexec"])
+            self.assertEqual(self.run_cli("clean", "orphans", "--json")[0], 1); self.assertFalse([c for c in self.ran if c[0] == "pkexec"])
+            self.assertEqual(self.run_cli("clean", "orphans", "meson", "ninja")[0], 0)
+            self.assertEqual(self.ran[-1], ("pkexec", "pacman", "-Rns", "--noconfirm", "--", "meson", "ninja"))
+            put(f"{TMP}/conf/arch-update/arch-update.conf", "#KeepOldPackages=9\nKeepOldPackages=2\n")
+            self.assertEqual(self.run_cli("clean", "cache")[0], 0); self.assertEqual(self.ran[-1][-2:], ("2", "0"))
+            self.replies["pkexec"] = (126, "", ""); self.assertIn("cancelled", "".join(map(str, self.run_cli("clean", "cache"))))
+            self.assertEqual(self.run_cli("clean", "everything")[0], 1)
+        finally:
+            desk.CACHE, desk.MODULES, desk.shutil.which = old[:3]
+            os.environ.pop("XDG_CONFIG_HOME") if old[3] is None else os.environ.update(XDG_CONFIG_HOME=old[3])
 
     UNITS = ("app-org.mozilla.firefox@1f2e.service loaded active running x\napp-discord-4242.scope loaded active running x\napp-discord@autostart.service loaded active running x\n"
              "app-steam@ab.service loaded active running x\napp-org.kde.kdeconnect.daemon@autostart.service loaded active running x\napp-my\\\\x2dapp-77.scope loaded active running x\n")

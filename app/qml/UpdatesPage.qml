@@ -11,12 +11,27 @@ Sheet {
     property string state_: ""
     property var checked: 0                  // when Cachy-Update looked, if the list is its own
     property var installing: 0               // when Install was pressed, until the update ends
+    property var questions: []               // what updates left behind
+    property var kept: []                    // "Keep" pressed: not asked again until the app is reopened or an update ran
+    property string cleaning: ""
+    property string cleanProblem: ""
+    readonly property var asked: questions.filter(function (q) { return kept.indexOf(q.key) < 0 })
+    function lookLeft() { app.query("leftovers", function (r) { if (r.ok) page.questions = r.leftovers }) }
+    function clean(q) {
+        cleaning = q.key
+        cleanProblem = ""
+        app.query("clean " + [q.key].concat(q.key === "orphans" ? q.names : []).join(" "), function (r) {
+            page.cleaning = ""
+            if (!r.ok) page.cleanProblem = r.error
+            page.lookLeft()
+        })
+    }
     function look() {
         app.query("updates history", function (r) {
             if (!r.ok) return
             page.history = r.history
             if (r.known && (page.found === null || page.checked)) { page.found = r.known.updates; page.checked = r.known.time }
-            if (page.installing && r.finished >= page.installing) { page.installing = 0; page.ask() }
+            if (page.installing && r.finished >= page.installing) { page.installing = 0; page.kept = []; page.ask(); page.lookLeft() }
         })
     }
     function ask() {
@@ -27,7 +42,7 @@ Sheet {
             if (r.ok) { page.found = r.updates; page.history = r.history; page.checked = 0 }
         })
     }
-    onVisibleChanged: if (visible) look()
+    onVisibleChanged: if (visible) { look(); if (!installing && !cleaning) lookLeft() }
     Timer { interval: 4000; repeat: true; running: page.installing > 0; onTriggered: page.look() }
     Card {
         title: page.found === null ? "Look for updates" : page.found.length ? page.found.length + " updates are waiting" : "Everything is up to date"
@@ -62,6 +77,30 @@ Sheet {
         Repeater {
             model: (page.found || []).slice(0, 60)
             delegate: Reading { required property var modelData; name: modelData.name; value: modelData.new ? modelData.old + " → " + modelData.new : "" }
+        }
+    }
+    Card {
+        title: "Left over from updates"
+        note: page.cleanProblem
+        visible: page.asked.length > 0 && !page.installing
+        Repeater {
+            model: page.asked
+            delegate: Line {
+                required property var modelData
+                name: modelData.ask
+                about: modelData.about
+                Pill {
+                    text: modelData.key === "restart" ? "Later" : "Keep"
+                    enabled: page.cleaning === ""
+                    onClicked: page.kept = page.kept.concat([modelData.key])
+                }
+                Pill {
+                    strong: true
+                    text: page.cleaning === modelData.key ? "Working…" : modelData.yes
+                    enabled: page.cleaning === ""
+                    onClicked: page.clean(modelData)
+                }
+            }
         }
     }
     Card {

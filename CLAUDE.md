@@ -37,9 +37,12 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   `auto-close`, `legion/macro-keys` (EVIOCSKEYCODE_V2 on the c988 keyboard: number pad keys become KEY_MACRO codes 0x290 + digit; never grabs it).
   Colors per key: `[looks.NAME.keys]`, light's two-digit name = color; they belong to one look and never mix with a lower layer's.
 - 0.9.1: System update settles the update reminders. The Konsole script ends with `laptopctl updated $?` -> `desk.tell_reminders()`: Cachy-Update
-  (`--check`, closes its open notification when nothing is left; it's also the installer if present; state in `~/.local/state/arch-update`), KDE's
+  (`--check`, closes its open notification when nothing is left; since 0.9.2 a dependency and the only installer, at the owner's request; closing its window early tells the reminders through ExecStopPost; state in `~/.local/state/arch-update`), KDE's
   Discover notifier (signal `org.kde.discover.NotifyNotifier`), and `last-update` of legion-session/msi-session. The weekly one only counts when
   nothing is left (held back packages aside).
+- 0.9.2: `desk.leftovers()` / `clean()`: the questions of Cachy-Update's last steps, on the System update page (same commands, its KeepOldPackages
+  settings). Cachy-Update still asks them itself in Konsole; the page shows what's still there. Root through pkexec (KDE's password dialog). Orphans
+  go only when the names equal the list that was shown. Its services step needs root to look, so only a restart is offered.
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

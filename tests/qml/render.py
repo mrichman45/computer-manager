@@ -163,6 +163,11 @@ class Harness(QObject):
             return json.dumps({"ok": True, "finished": 0, "known": {"time": 1798000000, "updates": [{"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}, {"name": "org.x.App", "old": "", "new": ""}]},
                                "updates": [{"name": "linux-cachyos", "old": "7.4.1-1", "new": "7.4.2-1"}, {"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}],
                                "history": [{"date": "2026-12-20", "count": 64, "names": ["mesa", "qt6-base", "nvidia-utils"]}, {"date": "2026-12-13", "count": 1, "names": ["firefox"]}]})
+        if cmd == "laptopctl leftovers --json":
+            return json.dumps({"ok": True, "leftovers": [
+                {"key": "restart", "ask": "Restart now?", "yes": "Restart", "names": [], "about": "The kernel was updated. Until you restart, things you plug in may not work."},
+                {"key": "cache", "ask": "Remove old versions of packages?", "yes": "Remove them", "names": [], "about": "41 saved package files, 2.3 GB. The newest 3 versions of what's installed stay, in case you need to go back."},
+                {"key": "orphans", "ask": "Remove packages nothing needs anymore?", "yes": "Remove them", "names": ["go", "meson", "ninja"], "about": "They came along with other packages. Keep them if you use one of them yourself: go, meson, ninja"}]})
         if cmd == "laptopctl autoclose --json":
             return json.dumps({"ok": True, "apps": [{"key": "discord", "label": "Discord", "on": True, "running": True}, {"key": "org.mozilla.firefox", "label": "Firefox", "on": False, "running": True}]})
         if cmd.startswith("cat "):
@@ -270,7 +275,7 @@ def run(path, status, pages, prefix):
 ALL = ["home", "performance", "power", "display", "sound", "input", "light", "macro", "updates", "diagnostics", "automation", "details"]
 PAGES = {"app": ALL, "app-busy": ["home", "performance"], "app-v14": ["home", "performance", "power", "input"], "app-v14-problem": ["performance"],
          "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"]}
-READS = ("status", "info", "screen", "updates", "autoclose")       # commands that only look
+READS = ("status", "info", "screen", "updates", "leftovers", "autoclose")       # commands that only look
 
 
 if __name__ == "__main__":

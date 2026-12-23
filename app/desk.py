@@ -157,21 +157,122 @@ def tell_reminders(worked):
     return {"told": told, "left": left}
 
 
-def launch(*cmd):
+# What an update leaves behind. The same things Cachy-Update asks about at the end, found the same way and with its settings.
+
+CACHE = os.environ.get("LAPTOP_CONTROL_CACHE", "/var/cache/pacman/pkg")
+MODULES = "/usr/lib/modules"
+
+
+def keep():
+    """How many versions Cachy-Update keeps: (of installed packages, of removed ones)"""
+    conf = "\n".join(lines(f"{os.environ.get('XDG_CONFIG_HOME') or HOME + '/.config'}/arch-update/arch-update.conf") or [])
+    def number(key, usual):
+        m = re.search(rf"^\s*{key}\s*=\s*(\d+)\s*$", conf, re.M)
+        return int(m[1]) if m else usual
+    return number("KeepOldPackages", 3), number("KeepUninstalledPackages", 0)
+
+
+def old_files():
+    old, gone = keep()
+    out = run("paccache", f"-dvk{old}", timeout=60).stdout + "\n" + run("paccache", f"-duvk{gone}", timeout=60).stdout
+    return sorted(set(re.findall(r"([^\s/]+\.pkg\.tar\.\w+)\s*$", out, re.M)))
+
+
+def orphans():
+    """Packages that came along with others and that nothing needs now, with what goes when they go"""
+    top = run("pacman", "-Qtdq").stdout.split()
+    if not top:
+        return []
+    r = run("pacman", "-Rsp", "--print-format", "%n", *top)
+    return sorted(set(top) | set(r.stdout.split() if r.returncode == 0 else []))
+
+
+def unused_flatpaks():
+    if not shutil.which("flatpak"):
+        return []
+    return re.findall(r"^\s*\d+\.\s+(\S+)", run("flatpak", "uninstall", "--unused", timeout=30, input="n\n").stdout, re.M)
+
+
+def size(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{max(n / 1e6, 0.1):.0f} MB" if n >= 1e6 else "less than 1 MB"
+
+
+def leftovers():
+    """[{"key", "ask", "about", "yes", "names"}]: the questions System Update asks after an update. Only looks."""
+    out = []
+    if not os.path.exists(f"{MODULES}/{os.uname().release}/vmlinuz"):
+        out.append(dict(key="restart", ask="Restart now?", yes="Restart", names=[],
+                        about="The kernel was updated. Until you restart, things you plug in may not work."))
+    files = old_files()
+    if files:
+        room = 0
+        for f in files:
+            try:
+                room += os.path.getsize(f"{CACHE}/{f}")
+            except OSError:
+                pass
+        n, (old, gone) = len(files), keep()
+        kept = f"The newest {old} versions of what's installed stay" if old > 1 else "The newest version of what's installed stays" if old else "No older versions stay"
+        out.append(dict(key="cache", ask="Remove old versions of packages?", yes="Remove them", names=[],
+                        about=f"{n} saved package file{'s' if n > 1 else ''}, {size(room)}. {kept}, in case you need to go back."
+                        if old else f"{n} saved package file{'s' if n > 1 else ''}, {size(room)}. {kept}."))
+    names = orphans()
+    if names:
+        out.append(dict(key="orphans", ask="Remove packages nothing needs anymore?", yes="Remove them", names=names,
+                        about="They came along with other packages. Keep them if you use one of them yourself: " + ", ".join(names)))
+    names = unused_flatpaks()
+    if names:
+        out.append(dict(key="flatpak", ask="Remove Flatpak parts no app uses?", yes="Remove them", names=names, about=", ".join(names)))
+    return out
+
+
+def as_root(*cmd):
+    r = run("pkexec", *cmd, timeout=900)                 # KDE asks for the password
+    if r.returncode == 126:
+        raise ValueError("Nothing was removed: the password was cancelled.")
+    if r.returncode:
+        raise ValueError((r.stderr.strip().splitlines() or ["it didn't work"])[-1])
+
+
+def clean(what, names):
+    """Yes to one of the questions. Packages are only removed if they're exactly the ones that were shown."""
+    if what == "cache":
+        old, gone = keep()
+        as_root("/bin/sh", "-c", 'paccache -rk"$1" && paccache -ruk"$2"', "sh", str(old), str(gone))
+    elif what == "orphans":
+        if not names or sorted(names) != orphans():
+            raise ValueError("The list has changed since it was shown. Look at it again first.")
+        as_root("pacman", "-Rns", "--noconfirm", "--", *names)
+    elif what == "flatpak":
+        r = run("flatpak", "uninstall", "--unused", "-y", timeout=600)
+        if r.returncode:
+            raise ValueError((r.stderr.strip().splitlines() or ["Flatpak didn't remove them"])[-1])
+    elif what == "restart":                              # KDE's own dialog, so open work can still be saved
+        r = run("gdbus", "call", "--session", "--dest", "org.kde.LogoutPrompt", "--object-path", "/LogoutPrompt", "--method", "org.kde.LogoutPrompt.promptReboot")
+        if r.returncode:
+            raise ValueError("KDE's restart dialog didn't open. Restart from the application menu.")
+    else:
+        raise ValueError("clean cache, orphans, flatpak or restart")
+
+
+def launch(*cmd, after=None):
+    """Start a program of its own; `after` is a command for when it has closed."""
     if not shutil.which(cmd[0]):
         raise ValueError(f"{cmd[0]} isn't installed")
-    r = run("systemd-run", "--user", "--collect", "--quiet", "--", *cmd)
+    r = run("systemd-run", "--user", "--collect", "--quiet", *([f"--property=ExecStopPost={after}"] if after else []), "--", *cmd)
     if r.returncode:
         raise ValueError(r.stderr.strip() or f"{cmd[0]} didn't start")
 
 
 def update_terminal():
-    """Cachy-Update itself if it's installed (what its notification starts too), else paru, yay or pacman."""
-    tool = next((t for t in ("paru", "yay") if shutil.which(t)), None)
-    cmd = cachy() or (f"{tool} -Syu" if tool else "sudo pacman -Syu")
+    """Runs Cachy-Update, as its own notification does. It ends with questions, and the window is often closed there: the reminders
+    are told then too, going by what's really left."""
+    cmd = cachy()
+    if not cmd:
+        raise ValueError("Cachy-Update isn't installed; in a terminal: sudo pacman -S cachy-update")
     if not shutil.which("konsole"):
         raise ValueError(f"Konsole isn't installed; in a terminal: {cmd}")
-    launch("konsole", "-e", "bash", "-c", f'{cmd}; laptopctl updated $?; echo; read -rp "Press Enter to close."')
+    launch("konsole", "-e", "bash", "-c", f'{cmd}; laptopctl updated $?; echo; read -rp "Press Enter to close."', after="laptopctl updated 1")
 
 
 # ---------- close apps when a game starts ----------
