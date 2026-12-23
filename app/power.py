@@ -29,6 +29,7 @@ HDMI_FLAG, HDMI_TOOL = f"{EVENTS}/hdmi", f"{ROOT}/usr/local/bin/rtx-hdmi-auto"
 WRITEBACK = os.environ.get("LAPTOP_CONTROL_PROC", "/proc") + "/sys/vm/dirty_writeback_centisecs"
 POWERD = "nvidia-powerd.service"
 CHECK, RECHECK, RETRIES = 2, 15, 5                       # seconds; looks between full re-checks; quick tries when turbo is refused
+HOT, COOL = 2, 15                                        # looks in a row before the fans speed up (4 s) and calm down (30 s)
 LONG_POWER = f"{SYS}/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw"
 NO_TURBO = f"{SYS}/devices/system/cpu/intel_pstate/no_turbo"
 
@@ -60,6 +61,7 @@ class Power:
 
     def forget(self):
         self.last = self.last_charger = self.tuned = None
+        self.heat = 0                                    # looks in a row that ask for the other fan speed
         self.boost, self.power_before, self.looks, self.tries = False, None, 0, 0
         self.asleep = hardware.time_asleep()
         self.kde_waits = False
@@ -231,11 +233,13 @@ class Power:
         d = self.hw.legion()
         if not self.yes("PERF_BOOST") or not self.yes("FAN_CONTROL") or not d or mode not in ("performance", "custom") \
                 or mode == "performance" and self.yes("PERF_FULLSPEED"):
-            self.boost = False
+            self.boost, self.heat = False, 0
             return
         t = self.hottest()
-        if not self.boost and t >= self.num("BOOST_ON") or self.boost and t <= self.num("BOOST_OFF"):
-            self.boost = not self.boost
+        change = t <= self.num("BOOST_OFF") if self.boost else t >= self.num("BOOST_ON")
+        self.heat = self.heat + 1 if change else 0       # the CPU jumps 20 °C within seconds: the fans went on and off 4 times a minute
+        if self.heat >= (COOL if self.boost else HOT):
+            self.boost, self.heat = not self.boost, 0
             if not os.path.exists(HOLD):
                 put(f"{d}/fan_unlock", int(self.boost))
             self.log(f"faster fans {'on' if self.boost else 'off'} at {t} °C")

@@ -1116,12 +1116,16 @@ class PowerModes(LegionBase):
             put(f"{SYS}/firmware/acpi/platform_profile", m); p.step()
         mode("performance"); self.assertEqual(get(rapl), "125000000")                                 # the new board only gives 80 W
         h = f"{SYS}/class/hwmon/hwmon5/temp1_input"
-        for t, unlock in ((79000, "0"), (80000, "1"), (76000, "1"), (75000, "0")):
-            put(h, t); p.step(); self.assertEqual((t, get(f"{LEGION}/fan_unlock")), (t, unlock))
+        def heat(t, looks, unlock):
+            put(h, t)
+            for _ in range(looks):
+                p.step()
+            self.assertEqual((t, get(f"{LEGION}/fan_unlock")), (t, unlock))
+        heat(79000, 20, "0"); heat(80000, 1, "0"); heat(60000, 1, "0"); heat(80000, 1, "0"); heat(82000, 1, "1")       # a short peak doesn't count
+        heat(62000, 14, "1"); heat(83000, 1, "1"); heat(76000, 20, "1"); heat(75000, 14, "1"); heat(75000, 1, "0")    # calm for 30 s in a row
         mode("custom")                               # the same there
-        for t, unlock in ((60000, "0"), (85000, "1"), (76000, "1"), (74000, "0")):
-            put(h, t); p.step(); self.assertEqual((t, get(f"{LEGION}/fan_unlock")), (t, unlock))
-        put(h, 85000); p.step(); mode("quiet"); self.assertEqual((get(f"{LEGION}/fan_unlock"), p.boost), ("0", False)); put(h, 51000)
+        heat(60000, 1, "0"); heat(85000, 2, "1"); heat(76000, 16, "1"); heat(74000, 15, "0"); heat(85000, 2, "1")
+        mode("quiet"); self.assertEqual((get(f"{LEGION}/fan_unlock"), p.boost), ("0", False)); put(h, 51000)
         mode("performance"); mode("balanced"); self.assertEqual(get(rapl), "80000000"); self.assertEqual(get(f"{self.cpu}/cpu0/cpufreq/scaling_max_freq"), "3800000")
         mode("performance"); put(f"{SYS}/class/power_supply/ACAD/online", 0); p.step()                  # unplugged
         self.assertEqual((get(rapl), get(f"{SYS}/bus/pci/devices/0000:00:14.0/power/control"), get(f"{SYS}/bus/pci/devices/0000:01:00.0/power/control")), ("80000000", "auto", "on"))

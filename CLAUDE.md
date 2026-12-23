@@ -105,7 +105,9 @@ processor's own limit (powercap) follows cpu_long. The driver shows these same n
 0.11.3 on the Legion (2026-12-23): Custom stays, cpu_long 100 W reaches the processor and goes back to 70. `fan_unlock` = extreme cooling: 5600 rpm at 52 °C in
 Custom with it, 1800 at 60 °C without, so since 0.11.4 only while hot. A curve isn't kept (`IGNORES_CURVE`). One doubt: the driver sends the table once per
 point, each time from what the controller reports, so a whole curve may never have arrived; only a changed driver could tell.
-Open from 0.10.0: the real ranges of the limits, the RTX's limits, whether clocks survive the RTX's sleep, NVML's memory offset scale.
+0.11.4 there: Custom 2100 rpm at 59 °C; in a game gpu_boost 15 -> 25 W and back; the fans sped up at 80 °C but changed 4 times a minute, so since 0.11.5 they
+wait for 4 s of heat and 30 s of calm.
+Open from 0.10.0: the real ranges of the limits, whether clocks survive the RTX's sleep, NVML's memory offset scale.
 
 0.9.0: on the V14 `status`, `info` and `screen` work, and Performance gives 26 W (2026-12-23). Not yet: the window there, 0.9.1's reminders, and on the
 Legion everything, above all macro-keys (does the c988 accept the new codes, do they come back, does recording get the right codes on Wayland),
