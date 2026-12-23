@@ -1,6 +1,6 @@
 # Build from this checkout:  makepkg -si
 pkgname=laptop-control
-pkgver=0.11.6
+pkgver=0.11.7
 pkgrel=1
 pkgdesc="Lenovo Vantage and MSI Center replacement for the Legion Pro 7 16IRX8H, V14 G5 IRL and MSI GF75 Thin: power modes, fans, charging, overdrive, keyboard lighting, key and touchpad switches, graphics mode; app and Plasma widget"
 arch=(any)

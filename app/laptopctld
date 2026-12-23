@@ -291,9 +291,12 @@ class Service:
         if key == "mode":
             if self.hold and value != "custom":      # full speed can't outlive Custom mode here
                 self.fans_off(restore_mode=False)
-            if value == "custom" and self.power.on() and self.hw.mode() != "custom":
+            if self.hw.is_legion() and value == self.hw.mode():
+                return log("mode is", value, "already")    # writing it again would put Lenovo's limits back for a while
+            if value == "custom" and self.power.on():
                 self.power.kde_profile("custom")
             self.hw.set_mode(value)
+            self.tuner.mode_set()
         elif key == "graphics":
             self.set_graphics(value)
         elif key == "filter_ms":

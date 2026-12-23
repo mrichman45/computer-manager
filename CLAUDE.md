@@ -110,6 +110,8 @@ wait for 4 s of heat and 30 s of calm.
 0.11.5 there: fans steady. Doom Eternal, one scene, Custom: Lenovo's 80 + 15 W = 125 fps (RTX at 80 W, 1550 MHz); 150 + 25 W = 167 fps (136 W, 2340 MHz, so then its
 clock is the limit, not power), 65 °C. cpu_both 75 instead of 55: nothing gained, about 4 °C warmer. 1% lows switched between about 70 and 110 fps every minute
 or so with nothing changed: cause unknown.
+0.11.6 there: Doom "acted weird" (not described yet) around 12:18-12:20, when `mode custom` was run while already in Custom. No Xid; NVRM only logs that it
+can't get the platform power mode, at mode changes. Since 0.11.7 the same mode isn't written again, and limits are set again right after a change.
 Open from 0.10.0: the ranges of the other limits, whether clocks survive the RTX's sleep, NVML's memory offset scale.
 
 0.9.0: on the V14 `status`, `info` and `screen` work, and Performance gives 26 W (2026-12-23). Not yet: the window there, 0.9.1's reminders, and on the

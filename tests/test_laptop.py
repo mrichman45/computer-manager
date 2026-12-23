@@ -1003,6 +1003,26 @@ class Tuning(LegionBase):
             self.s.tuner.step()
         self.assertEqual(get(f"{TMP}/systemctl.log").count(tuning.GPU_UNIT), 2); self.assertFalse(os.path.exists(tuning.GPU_MARK))
 
+    def test_custom_chosen_again(self):
+        """Any write of the mode may put Lenovo's limits back, also when it was Custom already (Doom Eternal, 2026-12-23)"""
+        put(f"{LEGION}/gpu_ctgp_powerlimit", 80); put(f"{GPU}/power/runtime_status", "active"); self.run_cli("mode", "custom"); self.run_cli("tuning", "full")
+        old, modes = hw.wr, []
+        def resets(path, value):
+            old(path, value)
+            if path.endswith("/powermode"):
+                modes.append(value); put(f"{LEGION}/gpu_ctgp_powerlimit", 80); put(f"{LEGION}/gpu_ppab_powerlimit", 15)
+        hw.wr = resets
+        try:
+            self.run_cli("mode", "custom"); self.assertEqual((modes, self.limit("gpu_ctgp_powerlimit")), ([], 150))       # nothing to change, so nothing written
+            self.run_cli("mode", "performance"); self.run_cli("mode", "custom")                                           # there and back between two looks
+            self.assertEqual(self.limit("gpu_ctgp_powerlimit"), 150)
+            put(f"{LEGION}/gpu_ctgp_powerlimit", 80)                                                                      # the firmware was still busy switching
+            now = time.monotonic(); self.s.tuner.step(now + 1); self.s.tuner.step(now + tuning.SETTLE + 1)
+            self.assertEqual(self.limit("gpu_ctgp_powerlimit"), 150)
+            self.run_cli("tuning", "off"); self.assertEqual(self.limit("gpu_ctgp_powerlimit"), 80)                         # and Lenovo's own value is still known
+        finally:
+            hw.wr = old
+
     def test_full_power(self):
         put(f"{LEGION}/gpu_ctgp_powerlimit", 80); put(f"{GPU}/power/runtime_status", "active"); self.run_cli("mode", "custom")
         self.assertEqual(self.run_cli("tuning", "full")[0], 0); self.assertEqual((self.limit("gpu_ctgp_powerlimit"), self.limit("gpu_ppab_powerlimit")), (150, 25))

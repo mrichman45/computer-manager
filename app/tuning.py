@@ -15,6 +15,7 @@ GPU_RESULT = f"{RUN}/gpu-tuning.json"                    # what legion/gpu-tunin
 GPU_MARK = f"{STATE}/gpu-clocks-running"                 # the boot that runs with other clocks; left behind by a crash
 GPU_UNIT = "laptop-control-gpu.service"
 BOOT_ID = os.environ.get("LAPTOP_CONTROL_BOOT_ID", "/proc/sys/kernel/random/boot_id")
+SETTLE = 4                                               # seconds after a mode change until the firmware has finished; then one extra look
 CHECK, AGAIN, AWAKE = 3, 30, 3                           # seconds between looks, between re-reads; looks the RTX has to be awake
 
 # key: (driver file, lowest, highest, unit, the card's). 157 W is Intel's own maximum for the 13900HX.
@@ -113,6 +114,7 @@ class Tuner:
         self.done = {}                                   # key: what the laptop made of it, in this Custom session
         self.failed = {}
         self.read_at, self.awake, self.clocks_done, self.asleep = 0, 0, False, hardware.time_asleep()
+        self.look_at = None                              # one extra look, shortly after a mode change
         self.clear = False                               # the overclock was switched off, but the card hasn't been told yet
         if os.path.exists(GPU_MARK):
             try:
@@ -284,8 +286,9 @@ class Tuner:
             if self.done or os.path.exists(BEFORE):
                 self.forget()
             return
-        if self.done and now - self.read_at >= AGAIN:
-            self.read_at = now
+        early = self.look_at is not None and now >= self.look_at
+        if self.done and (early or now - self.read_at >= AGAIN):
+            self.read_at, self.look_at = now, None if early else self.look_at
             for key in [k for k, v in self.done.items() if v is not None]:
                 if key == "curve":
                     if self.curve_now() != self.done[key]:
@@ -297,6 +300,13 @@ class Tuner:
                 self.write(key, self.set["values"][key])
         if self.set["curve"] and "curve" not in self.done and self.curve_files():
             self.write_curve(self.set["curve"])
+
+    def mode_set(self):
+        """The mode was just written: the firmware may have put its own limits back, even within Custom."""
+        self.done = {}
+        self.look_at = time.monotonic() + SETTLE
+        if self.busy():
+            self.step()
 
     def forget(self):
         self.done = {}
