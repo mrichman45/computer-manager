@@ -110,7 +110,7 @@ class Tuner:
             self.set = check({})
         self.done = {}                                   # key: what the laptop made of it, in this Custom session
         self.failed = {}
-        self.read_at, self.awake, self.clocks_done, self.clock = 0, 0, False, time.time()
+        self.read_at, self.awake, self.clocks_done, self.asleep = 0, 0, False, hardware.time_asleep()
         self.clear = False                               # the overclock was switched off, but the card hasn't been told yet
         if os.path.exists(GPU_MARK):
             try:
@@ -250,10 +250,10 @@ class Tuner:
 
     def step(self, now=None):
         """Every CHECK seconds while something is on"""
-        clock = time.time()
-        if clock - self.clock > 20:                      # it slept: the controller may have forgotten everything
+        asleep = hardware.time_asleep()
+        if asleep - self.asleep > 1:                      # it slept: the controller may have forgotten everything
             self.done, self.clocks_done, self.awake = {}, False, 0
-        self.clock = clock
+        self.asleep = asleep
         now = time.monotonic() if now is None else now
         awake = self.awake_now()
         self.awake = self.awake + 1 if awake else 0

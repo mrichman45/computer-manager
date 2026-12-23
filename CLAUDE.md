@@ -95,7 +95,10 @@ while it's there.
 MSI GF75 (0.8.0): nothing yet, only a simulated msi-ec. Which side Fn is on from the factory, whether the modes survive a restart, and
 the names of its fans and battery are unknown.
 
-0.11.0: nothing yet on any laptop: the upgrade from 0.9/0.10 (old units stop, switches stay), the RTX at boot and after sleep, the login screen's timing.
+0.11.0 on the Legion (2026-12-23): the upgrade, both services, switches and settings kept, login screen, keyboard lights and Fn+Q work. Start took 20 s
+(most likely powerprofilesctl, which was asked before the login screen could start) and was then taken for a sleep: fixed in 0.11.1. Open: headset, after sleep.
+Seen in Quiet: driver counts the curve in levels (1 2 3 4 5 6 7 8 8 8), all eight limits exist: long 70 W, short 119 W, both 55 W, tau 56 s, 97 °C;
+the processor itself had 140 W.
 
 0.10.0: nothing on the real Legion yet: which limits exist and their real ranges, whether the curve keeps its temperature steps on the new board,
 whether clocks survive the RTX's sleep, NVML's memory offset scale.

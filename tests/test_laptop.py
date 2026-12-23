@@ -1109,9 +1109,21 @@ class PowerModes(LegionBase):
         put(power.HOLD, "{}"); put(f"{LEGION}/fan_unlock", 1); mode("quiet"); self.assertEqual(get(f"{LEGION}/fan_unlock"), "1")      # full speed is held
         self.assertEqual(get(f"{self.cpu}/intel_pstate/no_turbo"), "1")
         # asleep and back: only then the card is woken
-        self.assertEqual(get(f"{LEGION}/notify_dgpu"), ""); p.clock -= 60; p.step(); self.assertEqual(get(f"{LEGION}/notify_dgpu"), "1")
+        self.assertEqual(get(f"{LEGION}/notify_dgpu"), ""); p.asleep -= 60; p.step(); self.assertEqual(get(f"{LEGION}/notify_dgpu"), "1")
         # off: nothing more happens
         self.run_cli("set", "legion_power", "off"); self.assertFalse(p.on()); self.assertFalse(self.on("legion_power"))
+
+    def test_boot_waits_for_nobody(self):
+        """On the real Legion (2026-12-23) start took 20 s, and that then looked like a sleep and woke the RTX"""
+        p, asked, now = self.s.power, [], time.time
+        p.kde_profile = lambda m: asked.append(m)
+        p.start(); self.assertEqual(asked, [])
+        time.time = lambda: now() + 500                  # the clock is corrected
+        try:
+            p.step(); p.step(); self.s.tuner.step()
+        finally:
+            time.time = now
+        self.assertEqual(asked, ["balanced"]); self.assertEqual(get(f"{LEGION}/notify_dgpu"), ""); self.assertNotIn("back from sleep", self.said)
 
     def test_refused_turbo_is_tried_again(self):
         p, old = self.s.power, hw.wr

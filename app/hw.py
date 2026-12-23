@@ -80,6 +80,11 @@ def wr(path, value):
         f.write(f"{value}\n")
 
 
+def time_asleep():
+    """Seconds this laptop has slept since it started. Unlike the clock, a slow command or a time correction at boot doesn't change it."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
 def number(text):
     try:
         return int(text)

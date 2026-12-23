@@ -59,7 +59,7 @@ class Power:
     def forget(self):
         self.last = self.last_charger = self.tuned = None
         self.boost, self.power_before, self.looks, self.tries = False, None, 0, 0
-        self.clock = time.time()
+        self.asleep = hardware.time_asleep()
 
     # ---------- switch and settings ----------
 
@@ -95,9 +95,9 @@ class Power:
         except OSError as e:
             self.log("HDMI audio:", e)
         self.forget()
-        self.last, self.last_charger = self.profile(), self.charger()
-        self.apply(self.last)
-        self.log(f"power automation started: {self.last} mode, {'charger' if self.last_charger else 'battery'}")
+        mode = self.profile()
+        self.apply(mode, quick=True)                     # the first step() does the rest: the login screen waits for this
+        self.log(f"power automation started: {mode} mode, {'charger' if self.charger() else 'battery'}")
 
     def set_on(self, on):
         if on and os.path.exists(OFF):
@@ -255,8 +255,8 @@ class Power:
             os.unlink(HDMI_FLAG)
             self.outside(HDMI_TOOL)
 
-    def apply(self, mode):
-        """False if the firmware refused the turbo setting"""
+    def apply(self, mode, quick=False):
+        """False if the firmware refused the turbo setting. quick: only the driver files, nothing that asks another service"""
         turbo_off, cap = 0, 0
         if mode in ("quiet", "low-power"):
             turbo_off, cap = 1, self.num("QUIET_CAP")
@@ -268,8 +268,9 @@ class Power:
             self.fans(1, 1) if self.yes("PERF_FULLSPEED") else self.fans(int(self.boost), 0)
         else:
             self.fans(1, 0)
-        self.kde_profile(mode)
-        self.dynamic_boost()
+        if not quick:
+            self.kde_profile(mode)
+            self.dynamic_boost()
         self.check_tunables()
         put(NO_TURBO, turbo_off)
         for d in glob.glob(f"{SYS}/devices/system/cpu/cpu*/cpufreq"):
@@ -280,12 +281,12 @@ class Power:
 
     def step(self):
         """Every CHECK seconds"""
-        clock = time.time()
-        if clock - self.clock > 20:
+        asleep = hardware.time_asleep()
+        if asleep - self.asleep > 1:
             self.log("back from sleep")
             self.wake()
             self.last = self.last_charger = self.tuned = None
-        self.clock = clock
+        self.asleep = asleep
         mode, charger = self.profile(), self.charger()
         self.looks += 1
         if (mode, charger) != (self.last, self.last_charger):
@@ -305,4 +306,3 @@ class Power:
                 self.log("the firmware refuses the turbo setting; trying again in 30 s")
                 self.tries = 0
             self.last, self.last_charger, self.looks = mode, charger, 0
-        self.clock = time.time()
