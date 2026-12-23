@@ -17,6 +17,7 @@ LIB = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control")
 sys.path.insert(0, LIB)
 sys.dont_write_bytecode = True
 import lighting
+from games import steam_game
 
 SYS, DEV = os.environ.get("LAPTOP_CONTROL_SYS", "/sys"), os.environ.get("LAPTOP_CONTROL_DEV", "/dev")
 FPS = 30
@@ -55,6 +56,8 @@ for _i, _k in enumerate(STRIP):
     LIGHTS.append(0x100 | _k)
     POS.append(((_i + 0.5) / len(STRIP), 1.0))
 
+KEY_LIGHT.update({0x290 + n: KEY_LIGHT[c] for n, c in enumerate((82, 79, 80, 81, 75, 76, 77, 71, 72, 73))})      # macro-keys' codes
+INDEX = {f"{l & 0xFF:02x}": i for i, l in enumerate(LIGHTS)}      # the names lights have in the settings: 6d = A, f5 = strip
 SIZE = 960
 COLORS, SWITCH_PROFILE, GET_PROFILE_ID, SAVE_PROFILE, GET_PROFILE, SET_DIRECT = 0xA1, 0xC8, 0xCA, 0xCB, 0xCC, 0xD0
 DIRECT_EFFECT = 0x0D
@@ -299,6 +302,13 @@ class Effects:
         else:
             out = [c1] * len(LIGHTS)
 
+        own = look.get("keys")                           # keys with a colour of their own
+        if isinstance(own, dict) and own:
+            out = list(out)
+            for name, c in own.items():
+                if name in INDEX:
+                    out[INDEX[name]] = rgb(c, (0, 0, 0))
+
         mode, fade = look.get("reactive"), max(0.05, number(look, "fade"))
         life = fade * (2.5 if mode == "ripple" else 1)
         self.pulses = [p for p in self.pulses if t - p[1] < life] if mode in ("glow", "ripple") else []
@@ -324,17 +334,6 @@ def on_battery():
         if read(f"{d}/type").strip() == "Mains":
             return read(f"{d}/online").strip() == "0"
     return False
-
-
-def steam_game():
-    """The AppID of a running Steam game: Steam starts each one through a process with AppId=N."""
-    for c in glob.glob("/proc/[0-9]*/cmdline"):
-        raw = read(c, "rb")
-        if b"AppId=" in raw and (b"SteamLaunch" in raw or b"reaper" in raw):
-            m = re.search(rb"AppId=(\d+)", raw)
-            if m and int(m[1]):
-                return int(m[1])
-    return None
 
 
 def kde_level():

@@ -1,21 +1,39 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as QQC2
+import QtQuick.Controls.Basic as QQC2
 import QtQuick.Dialogs as Dialogs
-import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as P5Support
 
 // Laptop Control: the settings app. It only runs `laptopctl`. It asks for the status every 2 s while its window is
-// showing, and not at all while it's minimised or closed.
-Kirigami.ApplicationWindow {
-    id: root
+// showing, and not at all while it's minimised or closed. The other files here use this window as `app`.
+QQC2.ApplicationWindow {
+    id: app
     title: "Laptop Control"
-    width: Kirigami.Units.gridUnit * 38
-    height: Kirigami.Units.gridUnit * 44
-    minimumWidth: Kirigami.Units.gridUnit * 26
-    minimumHeight: Kirigami.Units.gridUnit * 24
+    width: 1280
+    height: 860
+    minimumWidth: 620
+    minimumHeight: 480
     visible: true
+    color: "#111214"
 
+    // ---------- colors ----------
+    readonly property color panel: "#24262b"
+    readonly property color deep: "#1c2438"          // cards on the pages with a colour band
+    readonly property color raised: "#383b45"
+    readonly property color accent: "#a9c7ff"
+    readonly property color selected: "#3a4070"
+    readonly property color fg: "#f1f3f8"
+    readonly property color dim: "#b0b4c0"
+    readonly property color good: "#35d39c"
+    readonly property color bad: "#ff7a70"
+    palette {
+        window: "#24262b"; windowText: app.fg; base: "#1a1b1f"; alternateBase: "#24262b"; text: app.fg
+        button: app.raised; buttonText: app.fg; brightText: "#ffffff"; highlight: app.accent; highlightedText: "#10131c"
+        light: "#565963"; midlight: "#474a55"; mid: "#6b6f7b"; dark: "#c9d6f5"; shadow: "#000000"
+        toolTipBase: "#383b45"; toolTipText: app.fg; placeholderText: "#9095a3"; link: app.accent
+    }
+
+    // ---------- what the laptop says ----------
     property var st: ({ service: "starting" })
     property int tick: 0                 // goes up with every answer, so switches show what the laptop says
     property string busy: ""             // the setting being changed
@@ -31,6 +49,26 @@ Kirigami.ApplicationWindow {
     readonly property var graphics: st.graphics || ({ available: false })
     readonly property var sensors: st.sensors || ({ fans: [] })
     readonly property var battery: st.battery || ({})
+    readonly property var cpu: st.cpu || ({})
+    readonly property var memory: st.memory || ({ used: 0, total: 0 })
+    property var drives: []              // these three are only replaced when they change, so lists aren't rebuilt every 2 s
+    property var device: []
+    readonly property var noLight: ({ looks: [], current: "auto", now: {}, error: "" })
+    property var light: noLight
+    property bool hasCheckup: false
+    property real load: 0                // of the processor, 0 to 1
+    property var history: []             // for the charts
+    readonly property int historyMax: 150
+    readonly property var pickable: light.looks.filter(function (l) { return l.key !== "battery" && l.key !== "game" })
+    function look(key) { return light.looks.filter(function (l) { return l.key === key })[0] || null }
+    readonly property string gpuName: isMsi ? "NVIDIA" : "RTX"
+    readonly property string gpuText: st.rtx === "suspended" ? "Asleep" : st.rtx === "off" ? "Off" : sensors.gpu_temp ? sensors.gpu_temp + " °C" : "Awake"
+    readonly property string timeLeft: {
+        var b = st.battery_details
+        if (!b || !b.minutes) return ""
+        var h = Math.floor(b.minutes / 60), m = b.minutes % 60
+        return (h ? h + " h " : "") + m + " min " + (b.state === "Charging" ? "until full" : "left")
+    }
     readonly property var modes: [
         { key: "quiet", label: "Quiet", dot: "#1e88e5", tip: "Blue light. Lowest noise and speed." },
         { key: "balanced", label: "Balanced", dot: "#ffffff", tip: "White light. For everyday use." },
@@ -38,21 +76,48 @@ Kirigami.ApplicationWindow {
         { key: "custom", label: "Custom", dot: "#8e24aa", tip: "Purple light. Full speed, with the fans' higher speed limit." },
         { key: "turbo", label: "Turbo", dot: "#fb8c00", tip: "" }
     ]
-
+    function modeTip(m) {
+        return m.key === "turbo" ? "MSI's fastest mode. Hotter and louder than Performance."
+               : !limits.available && !isMsi ? m.tip
+               : m.key === "quiet" ? "Lowest noise and speed." : m.key === "performance" ? "Full speed." : "For everyday use."
+    }
     function sw(key) { return switches[key] || { available: false, on: null } }
+    function size(n, binary) {
+        if (!n) return "–"
+        if (binary) return (n / 1073741824).toFixed(1) + " GB"
+        return n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : Math.round(n / 1e9) + " GB"
+    }
+
+    // ---------- commands ----------
+    property var waiting: ({})           // answers that go to one page
     function change(what, args) {
         busy = what
         error = ""
-        exec.run("laptopctl " + args + " --json")
+        exec.connectSource("laptopctl " + args + " --json")
     }
-    function refresh() { exec.run(statusCmd) }
-    // keyboard lighting: the looks, by the key laptopctl knows them by
-    readonly property var noLight: ({ looks: [], current: "auto", now: {}, error: "" })
-    property var light: noLight          // only replaced when it changes, so open lists aren't disturbed every 2 s
-    readonly property var pickable: light.looks.filter(function (l) { return l.key !== "battery" && l.key !== "game" })
-    function look(key) { return light.looks.filter(function (l) { return l.key === key })[0] || null }
+    function query(args, done) {
+        var w = waiting, cmd = "laptopctl " + args + " --json"
+        w[cmd] = done
+        waiting = w
+        exec.connectSource(cmd)
+    }
+    function refresh() { exec.connectSource(statusCmd) }
     readonly property string statusCmd: "laptopctl status --json"
-
+    function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
+    function took(r) {
+        var old = st.cpu
+        st = r || { service: "not running", error: "laptopctl didn't answer" }
+        if (old && st.cpu && st.cpu.total > old.total) load = (st.cpu.busy - old.busy) / (st.cpu.total - old.total)
+        if (!same(st.light || noLight, light)) light = st.light || noLight
+        if (!same(st.drives || [], drives)) drives = st.drives || []
+        if (running) {
+            var fans = sensors.fans || []
+            history = history.concat([{ cpu: sensors.cpu_temp, gpu: sensors.gpu_temp, fan1: fans[0] ? fans[0].rpm : null, fan2: fans[1] ? fans[1].rpm : null,
+                                        load: old ? load * 100 : null }]).slice(-historyMax)
+            if (!device.length) query("info", function (i) { if (i.ok) { app.device = i.device; app.hasCheckup = i.checkup } })
+        }
+        tick++
+    }
     P5Support.DataSource {
         id: exec
         engine: "executable"
@@ -61,344 +126,62 @@ Kirigami.ApplicationWindow {
             disconnectSource(source)
             var r = null
             try { r = JSON.parse(data["stdout"]) } catch (e) { }
-            if (source === root.statusCmd) {
-                root.st = r || { service: "not running", error: "laptopctl didn't answer" }
-                var l = root.st.light || root.noLight
-                if (JSON.stringify(l) !== JSON.stringify(root.light)) root.light = l
-                root.tick++
+            if (source === app.statusCmd) { app.took(r); return }
+            var done = app.waiting[source]
+            if (done) {
+                delete app.waiting[source]
+                done(r || { ok: false, error: "laptopctl didn't answer" })
                 return
             }
-            root.busy = ""
-            if (!r || !r.ok) root.error = "Not changed: " + (r && r.error ? r.error : "laptopctl didn't answer")
-            root.refresh()
+            app.busy = ""
+            if (!r || !r.ok) app.error = "Not changed: " + (r && r.error ? r.error : "laptopctl didn't answer")
+            app.refresh()
         }
-        function run(cmd) { connectSource(cmd) }
     }
     Timer {
         interval: 2000
         repeat: true; triggeredOnStart: true
-        running: root.visible && root.visibility !== Window.Minimized
-        onTriggered: if (root.busy === "") root.refresh()
+        running: app.visible && app.visibility !== Window.Minimized
+        onTriggered: if (app.busy === "") app.refresh()
     }
+    TextEdit { id: clip; visible: false }
+    function copy(text) { clip.text = text; clip.selectAll(); clip.copy() }
 
-    component Section: Kirigami.Heading {
-        level: 3
-        Layout.fillWidth: true
-        Layout.topMargin: Kirigami.Units.largeSpacing
-    }
-    component Row_: RowLayout {          // name and explanation on the left, the control on the right
-        id: line
-        property string name
-        property string about
-        property bool available: true
-        default property alias control: slot.data
-        Layout.fillWidth: true
-        spacing: Kirigami.Units.largeSpacing
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-            opacity: line.available ? 1 : 0.6
-            QQC2.Label { text: line.name; Layout.fillWidth: true; wrapMode: Text.Wrap }
-            QQC2.Label {
-                text: line.available ? line.about : "The driver on this laptop doesn't offer this."
-                visible: text !== ""
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                opacity: 0.7
-                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 0.9
-            }
-        }
-        RowLayout { id: slot; Layout.alignment: Qt.AlignVCenter }
-    }
-    component SwitchRow: Row_ {
-        id: row
-        property string key
-        readonly property var info: root.sw(key)
-        available: info.available
-        visible: root.shown(key)
-        QQC2.Switch {
-            id: toggle
-            objectName: row.key
-            enabled: row.info.available && row.info.on !== null && root.busy === ""
-            Accessible.name: row.name
-            checked: row.info.on === true
-            onToggled: root.change(row.key, "set " + row.key + " " + (checked ? "on" : "off"))
-            Connections {
-                target: root
-                function onTickChanged() { toggle.checked = row.info.on === true }
-            }
-        }
-    }
-    component ColorButton: QQC2.Button {
-        id: colorButton
-        property color value: "white"
-        signal picked(string hex)
-        implicitWidth: Kirigami.Units.gridUnit * 5
-        contentItem: Rectangle {
-            implicitHeight: Kirigami.Units.gridUnit
-            radius: 3
-            color: colorButton.value
-            opacity: colorButton.enabled ? 1 : 0.3
-            border.width: 1
-            border.color: Kirigami.Theme.disabledTextColor
-        }
-        onClicked: {
-            colorDialog.target = colorButton
-            colorDialog.selectedColor = value
-            colorDialog.open()
-        }
-    }
-    component Reading: ColumnLayout {
-        property string name
-        property string value
-        spacing: 0
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        QQC2.Label { text: parent.value; font.bold: true; font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2 }
-        QQC2.Label { text: parent.name; opacity: 0.7; Layout.fillWidth: true; elide: Text.ElideRight }
-    }
+    // ---------- pages ----------
+    property string page: "home"
+    readonly property var pages: [
+        { key: "home", label: "Home", icon: "go-home-symbolic", show: true, find: "" },
+        { key: "performance", label: "Performance", icon: "speedometer", show: true, find: "power mode quiet balanced custom turbo fans full speed cooler boost graphics hybrid discrete rtx overdrive auto close cpu memory power limits" },
+        { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: true, find: "battery health cycles charge limit conservation rapid charging usb charging temperature" },
+        { key: "display", label: "Display", icon: "computer-laptop-symbolic", show: true, find: "screen refresh rate hz adaptive vrr g-sync overdrive" },
+        { key: "sound", label: "Sound and camera", icon: "audio-volume-high-symbolic", show: sw("camera").available || sw("rtx_audio").available || sw("speaker_tuning").available, find: "webcam hdmi speaker tuning" },
+        { key: "input", label: "Input", icon: "input-keyboard-symbolic", show: true, find: "fn lock windows key touchpad keyboard filter double letters lenovo keys caps lock num lock" },
+        { key: "light", label: "Lighting", icon: "draw-brush-symbolic", group: "Keyboard", show: sw("keyboard_light").available || kbdLight.available, find: "keyboard rgb color look effect rainbow wave backlight per key" },
+        { key: "macro", label: "Macro keys", icon: "media-record-symbolic", show: !!st.macros, find: "macro number pad record" },
+        { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history" },
+        { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor hardware test scan checkup fans chart" },
+        { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-session headset services" },
+        { key: "details", label: "Device details", icon: "help-about-symbolic", show: true, find: "serial number bios model processor memory kernel version" }
+    ]
+    readonly property bool slim: width < 900 || folded
+    property bool folded: false
 
-    Dialogs.ColorDialog {
-        id: colorDialog
-        property var target: null
-        onAccepted: {
-            target.value = selectedColor
-            target.picked(String(selectedColor).slice(-6))
-        }
-    }
-
-    // The looks' editor. Changes go to the keyboard while you make them.
-    QQC2.Dialog {
-        id: lightDialog
-        objectName: "lightDialog"
-        property string key: "auto"
-        property var pending: ({})       // settings not sent yet
-        property bool loading: false
-        readonly property var now: root.look(key)
-        readonly property string effect: effectBox.currentValue || ""
-        readonly property var effects: [["wave", "Wave"], ["breathing", "Breathing"], ["rainbow", "Rainbow"],
-            ["colorshift", "Color shift"], ["static", "Static"], ["visualizer", "Music visualizer"], ["off", "Off"]]
-        parent: QQC2.Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(root.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 30)
-        modal: true
-        title: "Keyboard lighting"
-        standardButtons: QQC2.Dialog.Close
-
-        function show() { root.error = ""; key = root.light.current; fill(); open() }
-        function set(name, value) {
-            if (loading) return
-            var p = pending
-            p[name] = value
-            pending = p
-            sendLater.restart()
-        }
-        function fill() {
-            if (!now || sendLater.running) return
-            loading = true
-            lookBox.currentIndex = root.light.looks.map(function (l) { return l.key }).indexOf(key)
-            effectBox.currentIndex = effects.map(function (e) { return e[0] }).indexOf(now.effect)
-            color1.value = now.color
-            color2.value = now.color2
-            if (!speed.pressed) speed.value = now.speed
-            if (!bright.pressed) bright.value = now.brightness
-            typedBox.currentIndex = ["off", "glow", "ripple"].indexOf(now.reactive)
-            rainbowKeys.checked = now.reactive_color === "rainbow"
-            if (now.reactive_color !== "rainbow") typedColor.value = now.reactive_color
-            if (!fade.pressed) fade.value = now.fade
-            loading = false
-        }
-        function choose(k) {
-            if (Object.keys(pending).length) return      // the last change to the other look goes first
-            key = k
-            fill()
-            if (k !== "battery" && k !== "game") root.change("light", "light " + k)
-        }
-        onClosed: newRow.visible = false
-        Connections {
-            target: root
-            function onTickChanged() { if (lightDialog.visible) lightDialog.fill() }
-        }
-        Timer {
-            id: sendLater
-            interval: 250
-            repeat: true                                 // one command at a time
-            onTriggered: {
-                if (root.busy !== "") return
-                stop()
-                var args = Object.keys(lightDialog.pending).map(function (k) { return k + "=" + lightDialog.pending[k] })
-                lightDialog.pending = ({})
-                if (args.length) root.change("light", "light edit " + lightDialog.key + " " + args.join(" "))
-            }
-        }
-
-        ColumnLayout {
-            width: lightDialog.availableWidth
-            spacing: Kirigami.Units.largeSpacing
-            Kirigami.InlineMessage {
-                Layout.fillWidth: true
-                visible: root.error !== ""
-                type: Kirigami.MessageType.Error
-                text: root.error
-            }
-            RowLayout {
-                QQC2.ComboBox {
-                    id: lookBox
-                    Layout.fillWidth: true
-                    enabled: !sendLater.running
-                    textRole: "label"
-                    valueRole: "key"
-                    model: root.light.looks
-                    onModelChanged: Qt.callLater(lightDialog.fill)
-                    Accessible.name: "Look to change"
-                    onActivated: lightDialog.choose(currentValue)
-                }
-                QQC2.Button {
-                    text: "New…"
-                    icon.name: "list-add"
-                    onClicked: { newRow.visible = true; newName.text = ""; newName.forceActiveFocus() }
-                }
-                QQC2.Button {
-                    text: "Delete"
-                    icon.name: "edit-delete"
-                    visible: !!lightDialog.now && lightDialog.now.own
-                    onClicked: {
-                        var gone = lightDialog.key
-                        lightDialog.key = "auto"
-                        root.change("light", "light delete " + gone)
-                    }
-                }
-            }
-            RowLayout {
-                id: newRow
-                visible: false
-                QQC2.TextField {
-                    id: newName
-                    Layout.fillWidth: true
-                    placeholderText: "Name of the new look"
-                    validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9_ ]{1,30}/ }
-                    onAccepted: create.clicked()
-                }
-                QQC2.Button {
-                    id: create
-                    text: "Create"
-                    enabled: newName.text.trim() !== "" && root.busy === ""
-                    onClicked: {
-                        if (!enabled) return
-                        var k = newName.text.trim().toLowerCase().split(/\s+/).join("_")
-                        root.change("light", "light new " + k + " " + lightDialog.key)
-                        lightDialog.key = k
-                        newRow.visible = false
-                    }
-                }
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                opacity: 0.7
-                text: lightDialog.key === "auto" ? "Used when you haven't picked another look. On battery, “On battery” takes over."
-                      : lightDialog.key === "battery" ? "Used on battery while the picked look is Default. A still look uses the least power."
-                      : lightDialog.key === "game" ? "Used while a Steam game runs, whatever look is picked."
-                      : "The keyboard shows it while you change it."
-            }
-            GridLayout {
-                columns: 2
-                columnSpacing: Kirigami.Units.largeSpacing
-                rowSpacing: Kirigami.Units.smallSpacing
-                Layout.fillWidth: true
-                QQC2.Label { text: "Effect" }
-                QQC2.ComboBox {
-                    id: effectBox
-                    objectName: "effectBox"
-                    Layout.fillWidth: true
-                    textRole: "label"
-                    valueRole: "key"
-                    model: lightDialog.effects.map(function (e) { return { key: e[0], label: e[1] } })
-                    Accessible.name: "Effect"
-                    onActivated: lightDialog.set("effect", currentValue)
-                }
-                QQC2.Label { text: "Color"; visible: color1.visible }
-                RowLayout {
-                    ColorButton {
-                        id: color1
-                        visible: ["wave", "breathing", "static", "visualizer"].indexOf(lightDialog.effect) >= 0
-                        Accessible.name: "Color"
-                        onPicked: function (hex) { lightDialog.set("color", hex) }
-                    }
-                    QQC2.Label { text: "and"; visible: color2.visible }
-                    ColorButton {
-                        id: color2
-                        visible: lightDialog.effect === "breathing"
-                        Accessible.name: "Second color"
-                        onPicked: function (hex) { lightDialog.set("color2", hex) }
-                    }
-                }
-                QQC2.Label { text: "Speed"; visible: speed.visible }
-                QQC2.Slider {
-                    id: speed
-                    visible: ["static", "off", "visualizer"].indexOf(lightDialog.effect) < 0
-                    Layout.fillWidth: true
-                    from: 0.1; to: 4; stepSize: 0.1
-                    Accessible.name: "Speed"
-                    onMoved: lightDialog.set("speed", value.toFixed(2))
-                }
-                QQC2.Label { text: "Brightness"; visible: bright.visible }
-                QQC2.Slider {
-                    id: bright
-                    visible: lightDialog.effect !== "off"
-                    Layout.fillWidth: true
-                    from: 0.05; to: 1; stepSize: 0.05
-                    Accessible.name: "Brightness"
-                    onMoved: lightDialog.set("brightness", value.toFixed(2))
-                }
-                QQC2.Label { text: "Keys you type" }
-                QQC2.ComboBox {
-                    id: typedBox
-                    Layout.fillWidth: true
-                    model: ["Nothing", "Light up", "Send out a ripple"]
-                    Accessible.name: "Keys you type"
-                    onActivated: function (i) { lightDialog.set("reactive", ["off", "glow", "ripple"][i]) }
-                }
-                QQC2.Label { text: "Their color"; visible: typedBox.currentIndex > 0 }
-                RowLayout {
-                    visible: typedBox.currentIndex > 0
-                    ColorButton {
-                        id: typedColor
-                        enabled: !rainbowKeys.checked
-                        Accessible.name: "Color of typed keys"
-                        onPicked: function (hex) { lightDialog.set("reactive_color", hex) }
-                    }
-                    QQC2.CheckBox {
-                        id: rainbowKeys
-                        text: "Another color each time"
-                        onToggled: lightDialog.set("reactive_color", checked ? "rainbow" : String(typedColor.value).slice(-6))
-                    }
-                }
-                QQC2.Label { text: "Fades out in"; visible: typedBox.currentIndex > 0 }
-                RowLayout {
-                    visible: typedBox.currentIndex > 0
-                    QQC2.Slider {
-                        id: fade
-                        Layout.fillWidth: true
-                        from: 0.1; to: 5; stepSize: 0.1
-                        Accessible.name: "Fade time"
-                        onMoved: lightDialog.set("fade", value.toFixed(2))
-                    }
-                    QQC2.Label { text: fade.value.toFixed(1) + " s" }
-                }
-            }
-        }
-    }
-
+    // ---------- questions ----------
+    property var colorDone: null
+    function askColor(now, done) { colorDone = done; colorDialog.selectedColor = now; colorDialog.open() }
+    Dialogs.ColorDialog { id: colorDialog; onAccepted: app.colorDone(selectedColor) }
+    function askGraphics(mode) { graphicsDialog.wanted = mode; graphicsDialog.open() }
     QQC2.Dialog {
         id: graphicsDialog
         property string wanted
         parent: QQC2.Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(root.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 28)
+        width: Math.min(app.width - 80, 520)
+        padding: 20
         modal: true
         title: wanted === "discrete" ? "Switch to RTX only?" : "Switch to hybrid graphics?"
         standardButtons: QQC2.Dialog.Ok | QQC2.Dialog.Cancel
-        onAccepted: root.change("graphics", "graphics " + wanted)
+        onAccepted: app.change("graphics", "graphics " + wanted)
         QQC2.Label {
             width: graphicsDialog.availableWidth
             wrapMode: Text.Wrap
@@ -409,379 +192,141 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    pageStack.initialPage: Kirigami.Page {
-        title: "Laptop Control"
-        padding: 0
-        QQC2.ScrollView {
-            id: scroll
-            anchors.fill: parent
-            contentWidth: availableWidth
-            QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
-            ColumnLayout {
-                x: Kirigami.Units.gridUnit
-                width: scroll.availableWidth - Kirigami.Units.gridUnit * 2
-                spacing: Kirigami.Units.largeSpacing
+    component Notice: Rectangle {
+        property string text
+        property color tone: app.bad
+        Layout.fillWidth: true
+        Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.topMargin: 10
+        implicitHeight: said.implicitHeight + 24
+        radius: 8
+        color: "#000000"
+        Rectangle { width: 4; height: parent.height; radius: 2; color: parent.tone }
+        QQC2.Label { id: said; text: parent.text; wrapMode: Text.Wrap; anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 18 } }
+    }
 
-                Item { Layout.preferredHeight: Kirigami.Units.smallSpacing }
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    visible: !root.running && root.st.service !== "starting"
-                    type: Kirigami.MessageType.Error
-                    text: "Can't reach the Laptop Control service: " + (root.st.error || "")
-                }
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    visible: root.isLegion && !root.st.driver.legion
-                    type: Kirigami.MessageType.Warning
-                    text: "The Legion driver isn't loaded, so most settings are missing. In a terminal: sudo modprobe legion_laptop"
-                }
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    visible: root.isMsi && !root.st.driver.msi
-                    type: Kirigami.MessageType.Warning
-                    text: "The MSI driver isn't running, so most settings are missing. In Checkup, apply “MSI fan, power and battery driver”, then restart."
-                }
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    visible: root.running && root.st.vantage === true
-                    type: Kirigami.MessageType.Warning
-                    text: "The old Lenovo Vantage is still installed. In a terminal: sudo laptopctl remove-vantage"
-                }
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    visible: root.error !== ""
-                    type: Kirigami.MessageType.Error
-                    text: root.error
-                }
-
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+        Rectangle {                      // the sidebar
+            Layout.fillHeight: true
+            implicitWidth: app.slim ? 60 : 224
+            color: "#16171a"
+            QQC2.ScrollView {
+                id: side
+                anchors { fill: parent; margins: 8 }
+                contentWidth: availableWidth
+                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: root.running
-                    spacing: Kirigami.Units.largeSpacing
-
-                    Section { text: "Power mode"; Layout.topMargin: 0 }
+                    width: side.availableWidth
+                    spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
-                        Repeater {
-                            model: root.modes
-                            delegate: QQC2.Button {
-                                id: modeButton
-                                required property var modelData
+                        Layout.preferredHeight: 48
+                        QQC2.ToolButton {
+                            icon { name: "computer-laptop"; width: 26; height: 26; color: app.accent }
+                            Accessible.name: "Fold the sidebar"
+                            background: Rectangle { radius: 8; color: parent.hovered ? "#26282e" : "transparent"; border.width: parent.visualFocus ? 2 : 0; border.color: app.accent }
+                            onClicked: app.folded = !app.folded
+                        }
+                        QQC2.Label { visible: !app.slim; text: "Laptop Control"; font.bold: true; font.pointSize: 11 }
+                    }
+                    Repeater {
+                        model: app.pages
+                        delegate: ColumnLayout {
+                            id: entry
+                            required property var modelData
+                            visible: modelData.show
+                            Layout.fillWidth: true
+                            spacing: 4
+                            QQC2.Label { visible: !!entry.modelData.group && !app.slim; text: entry.modelData.group || ""; color: app.dim; font.pointSize: 8; Layout.topMargin: 14; Layout.leftMargin: 12 }
+                            QQC2.ItemDelegate {
+                                id: item
+                                objectName: "page-" + entry.modelData.key
                                 Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                visible: (root.st.modes || []).indexOf(modelData.key) >= 0
-                                enabled: root.busy === ""
-                                checkable: true
-                                autoExclusive: false
-                                checked: root.st.mode === modelData.key
-                                text: modelData.label
-                                QQC2.ToolTip.text: modelData.key === "turbo" ? "MSI's fastest mode. Hotter and louder than Performance."
-                                                   : !root.limits.available && !root.isMsi ? modelData.tip
-                                                   : modelData.key === "quiet" ? "Lowest noise and speed."
-                                                   : modelData.key === "performance" ? "Full speed."
-                                                   : "For everyday use."
-                                QQC2.ToolTip.visible: hovered
-                                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                                onClicked: {
-                                    checked = root.st.mode === modelData.key
-                                    if (!checked) root.change("mode", "mode " + modelData.key)
-                                }
-                                Connections {
-                                    target: root
-                                    function onTickChanged() { modeButton.checked = root.st.mode === modeButton.modelData.key }
-                                }
-                                Rectangle {     // the colour of the power button's light in this mode
-                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 3 }
-                                    height: 3; radius: 1.5
-                                    color: modeButton.modelData.dot
-                                    border.width: modeButton.modelData.key === "balanced" ? 1 : 0
-                                    border.color: Kirigami.Theme.disabledTextColor
-                                    visible: modeButton.checked
+                                implicitHeight: 42
+                                text: entry.modelData.label
+                                display: app.slim ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+                                spacing: 14
+                                font.weight: Font.DemiBold
+                                icon { name: entry.modelData.icon; width: 20; height: 20; color: app.page === entry.modelData.key ? app.accent : app.fg }
+                                Accessible.name: text
+                                QQC2.ToolTip.text: text
+                                QQC2.ToolTip.visible: app.slim && hovered
+                                onClicked: app.page = entry.modelData.key
+                                background: Rectangle {
+                                    radius: 8
+                                    color: app.page === entry.modelData.key ? app.selected : item.hovered ? "#26282e" : "transparent"
+                                    border.width: item.visualFocus ? 2 : 0; border.color: app.accent
+                                    Rectangle { visible: app.page === entry.modelData.key; width: 3; height: parent.height - 12; y: 6; radius: 2; color: app.accent }
                                 }
                             }
                         }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Kirigami.Units.largeSpacing
-                        Reading { name: "CPU"; value: root.sensors.cpu_temp ? root.sensors.cpu_temp + " °C" : "–" }
-                        Reading {
-                            visible: root.limits.available && !!root.limits.watts
-                            name: "CPU power limit"
-                            value: root.limits.watts + " W"
-                        }
-                        Reading {
-                            visible: !!root.st.rtx
-                            name: root.isMsi ? "NVIDIA" : "RTX"
-                            value: root.st.rtx === "suspended" ? "Asleep" : root.st.rtx === "off" ? "Off"
-                                   : root.sensors.gpu_temp ? root.sensors.gpu_temp + " °C" : "Awake"
-                        }
-                        Repeater {
-                            model: root.sensors.fans.slice(0, 2)
-                            delegate: Reading {
-                                required property var modelData
-                                required property int index
-                                name: (root.isMsi ? modelData.name : "Fan " + (index + 1)) + " (rpm)"
-                                value: modelData.rpm
-                            }
-                        }
-                        Reading {
-                            name: root.battery.charger ? "Battery, plugged in" : "Battery"
-                            value: root.battery.percent !== null && root.battery.percent !== undefined ? root.battery.percent + "%" : "–"
-                        }
-                    }
-                    SwitchRow {
-                        key: "power_limits"
-                        visible: info.available
-                        name: "Lenovo's power limits"
-                        about: info.problem ? "Not in use: " + info.problem
-                               : !info.on ? "Off, so the modes barely change the CPU's speed."
-                               : info.range ? "This mode allows up to " + info.range[1] + " W, and as little as " + info.range[0] + " W when the laptop gets warm."
-                               : "Each mode gets the CPU power Lenovo set for it."
-                    }
-                    SwitchRow {
-                        key: "fan_full"
-                        name: "Fans at full speed"
-                        about: root.isMsi ? "MSI's Cooler Boost. Loud, but it cools the fastest. Works in every mode."
-                               : info.on && info.returns_to && info.returns_to !== "custom"
-                               ? "On, in Custom mode. Switching it off goes back to " + info.returns_to + " mode."
-                               : "Loud. This laptop only allows it in Custom mode, so it switches to that and back again afterwards. Fn+Q also ends it."
-                    }
-
-                    Section { text: "Battery and charging"; visible: root.shown("charge_limit") || root.shown("rapid_charge") || root.shown("usb_charging") }
-                    SwitchRow {
-                        key: "charge_limit"
-                        name: "Charge limit"
-                        about: info.level ? (info.on ? "Stops at " + info.level + "% so the battery lasts more years. Turn it off before a trip."
-                                                     : "Off, so it charges to 100%. A limit makes the battery last more years.")
-                               : "Stops charging early so the battery lasts more years. The laptop decides the level; turn it off before a trip."
-                    }
-                    Row_ {
-                        visible: !!root.sw("charge_limit").level && root.sw("charge_limit").on === true
-                        name: "Stop charging at"
-                        about: "60% is best while it's nearly always plugged in."
-                        QQC2.ComboBox {
-                            id: chargeLevel
-                            objectName: "chargeLevel"
-                            readonly property var levels: [60, 80]
-                            readonly property int now: levels.indexOf(root.sw("charge_limit").level)
-                            model: ["60%", "80%"]
-                            enabled: root.busy === ""
-                            currentIndex: now
-                            displayText: currentIndex >= 0 ? currentText : (root.sw("charge_limit").level || "") + "%"
-                            Accessible.name: "Stop charging at"
-                            onActivated: function (i) { root.change("charge_level", "charge-level " + levels[i]) }
-                            Connections {
-                                target: root
-                                function onTickChanged() { if (!chargeLevel.popup.visible) chargeLevel.currentIndex = chargeLevel.now }
-                            }
-                        }
-                    }
-                    SwitchRow {
-                        key: "rapid_charge"
-                        name: "Rapid charging"
-                        about: "Charges faster, but wears the battery more. Turning it on turns the charge limit off."
-                    }
-                    SwitchRow {
-                        key: "usb_charging"
-                        name: "USB charging while off"
-                        about: "The always-on USB port keeps charging your phone when the laptop is off or asleep."
-                    }
-
-                    Section { text: "Screen and graphics"; visible: root.shown("overdrive") || root.graphics.available }
-                    SwitchRow {
-                        key: "overdrive"
-                        name: "Display overdrive"
-                        about: "Faster pixels, for less blur in games. Can leave light trails behind moving things."
-                    }
-                    Row_ {
-                        name: "Graphics mode"
-                        visible: root.isLegion || root.graphics.available
-                        available: root.graphics.available
-                        about: root.graphics.pending
-                               ? "Restart to switch to " + (root.graphics.pending === "discrete" ? "RTX only." : "hybrid.")
-                               : root.graphics.mode === "discrete" ? "The RTX drives the screen and never sleeps."
-                               : "Intel drives the screen; the RTX sleeps when nothing uses it."
-                        QQC2.ComboBox {
-                            id: graphicsBox
-                            readonly property var keys: ["hybrid", "discrete"]
-                            readonly property int now: keys.indexOf(root.graphics.pending || root.graphics.mode)
-                            model: ["Hybrid", "RTX only"]
-                            enabled: root.graphics.available && root.busy === ""
-                            currentIndex: now
-                            Accessible.name: "Graphics mode"
-                            onActivated: function (i) {
-                                currentIndex = now
-                                if (i !== now) { graphicsDialog.wanted = keys[i]; graphicsDialog.open() }
-                            }
-                            Connections {
-                                target: root
-                                function onTickChanged() { if (!graphicsBox.popup.visible) graphicsBox.currentIndex = graphicsBox.now }
-                            }
-                        }
-                    }
-
-                    Section { text: "Camera and sound"; visible: root.sw("camera").available || root.sw("rtx_audio").available || root.sw("speaker_tuning").available }
-                    SwitchRow {
-                        key: "camera"
-                        visible: info.available
-                        name: "Camera"
-                        about: root.isMsi ? (info.on ? "Apps can use the camera. Fn+F6 also switches it." : "Off. While it's blocked here, Fn+F6 can't bring it back.")
-                               : info.on ? "Apps can use the camera, unless the switch on the laptop's side is off."
-                                       : "Off, as if it were unplugged. It stays off after a restart."
-                    }
-                    SwitchRow {
-                        key: "rtx_audio"
-                        visible: info.available
-                        name: "RTX HDMI audio"
-                        about: "Sound through a monitor or TV on the HDMI port. While it's on, the RTX stays awake and uses more battery."
-                    }
-
-                    SwitchRow {
-                        key: "speaker_tuning"
-                        visible: info.available
-                        name: "Speaker tuning"
-                        about: "MSI's correction for the built-in speakers: less boom and harshness, clearer treble. Headphones are left alone."
-                    }
-
-                    Section { text: "Automation"; visible: root.sw("legion_power").available }
-                    SwitchRow {
-                        key: "legion_power"
-                        visible: info.available
-                        name: "Power automation"
-                        about: "Sets the CPU's speed and power cap, the fans and the RTX for each power mode, on the charger and on battery."
-                    }
-                    SwitchRow {
-                        key: "legion_session"
-                        visible: info.available
-                        name: "Session automation"
-                        about: "Switches sound to headsets and TVs, keeps Steam on the right GPU and reminds you to update."
-                    }
-
-                    Section { text: "Keyboard lighting"; visible: root.sw("keyboard_light").available || root.kbdLight.available }
-                    Row_ {
-                        visible: root.kbdLight.available
-                        name: "Keyboard light"
-                        about: "The same as KDE's keyboard brightness."
-                        QQC2.ComboBox {
-                            id: kbdLevel
-                            objectName: "kbdLevel"
-                            model: ["Off", "Low", "Medium", "High"]
-                            enabled: root.busy === ""
-                            currentIndex: root.kbdLight.available ? root.kbdLight.level : 0
-                            Accessible.name: "Keyboard light"
-                            onActivated: function (i) { root.change("kbd_backlight", "kbd-light " + i) }
-                            Connections {
-                                target: root
-                                function onTickChanged() { if (!kbdLevel.popup.visible && root.kbdLight.available) kbdLevel.currentIndex = root.kbdLight.level }
-                            }
-                        }
-                    }
-                    SwitchRow {
-                        key: "keyboard_light"
-                        visible: info.available
-                        name: "Lighting effects"
-                        about: "Colors and effects for each key and the front light strip. Fn+Space steps through the looks. When switched off, the last colors stay."
-                    }
-                    Row_ {
-                        visible: root.sw("keyboard_light").available && root.sw("keyboard_light").on === true
-                        name: "Look"
-                        about: root.light.error || root.light.now.error ? "Problem: " + (root.light.error || root.light.now.error)
-                               : root.light.now.instead === "game" ? "A game is running, so its own look shows now."
-                               : root.light.now.instead === "battery" ? "The laptop is on battery, so that look shows now." : ""
-                        QQC2.ComboBox {
-                            id: lookPicker
-                            objectName: "lookPicker"
-                            readonly property int now: root.pickable.map(function (l) { return l.key }).indexOf(root.light.current)
-                            textRole: "label"
-                            valueRole: "key"
-                            model: root.pickable
-                            enabled: root.busy === "" && root.pickable.length > 0
-                            currentIndex: now
-                            Accessible.name: "Look"
-                            onActivated: root.change("light", "light " + currentValue)
-                            Connections {
-                                target: root
-                                function onTickChanged() { if (!lookPicker.popup.visible) lookPicker.currentIndex = lookPicker.now }
-                            }
-                        }
-                        QQC2.Button {
-                            objectName: "editLooks"
-                            text: "Change…"
-                            enabled: root.light.looks.length > 0
-                            onClicked: lightDialog.show()
-                        }
-                    }
-
-                    Section { text: "Keyboard and touchpad"; visible: root.shown("fn_lock") || root.shown("win_lock") || root.shown("touchpad") || root.sw("fn_left").available }
-                    SwitchRow {
-                        key: "fn_left"
-                        visible: info.available
-                        name: "Fn key on the left"
-                        about: "Swaps the Fn and Windows keys: on, Fn is the left one of the two."
-                    }
-                    SwitchRow {
-                        key: "fn_lock"
-                        name: "Fn lock"
-                        about: "Same as Fn+Esc. Swaps what F1 to F12 do with and without Fn."
-                    }
-                    SwitchRow {
-                        key: "win_lock"
-                        name: "Windows key lock"
-                        about: "The Windows key does nothing, so it can't interrupt a game."
-                    }
-                    SwitchRow {
-                        key: "touchpad"
-                        name: "Touchpad"
-                        about: "Same as Fn+F10, which also brings it back."
-                    }
-                    SwitchRow {
-                        key: "lenovo_keys"
-                        visible: info.available
-                        name: "Lenovo keys"
-                        about: "Fn+R changes the refresh rate, Fn+N shows the laptop's details, and the Fn keys get pop-ups as on Windows."
-                    }
-                    SwitchRow {
-                        key: "keyboard_filter"
-                        visible: info.available
-                        name: "Keyboard filter"
-                        about: "Stops worn keys on connected keyboards from typing a letter twice. The laptop's own keyboard isn't filtered."
-                    }
-                    Row_ {
-                        visible: root.sw("keyboard_filter").available && root.sw("keyboard_filter").on === true
-                        name: "Filter time"
-                        about: "A key that comes back faster than this counts as a bounce. Raise it if letters still double."
-                        QQC2.SpinBox {
-                            id: filterMs
-                            objectName: "filterMs"
-                            from: 20; to: 100; stepSize: 5
-                            enabled: root.busy === ""
-                            value: root.sw("keyboard_filter").ms || 45
-                            textFromValue: function (v) { return v + " ms" }
-                            valueFromText: function (t) { return parseInt(t) || 45 }
-                            Accessible.name: "Filter time"
-                            onValueModified: filterLater.restart()
-                            Timer { id: filterLater; interval: 800; onTriggered: root.change("filter_ms", "filter-ms " + filterMs.value) }
-                            Connections {
-                                target: root
-                                function onTickChanged() { if (!filterLater.running) filterMs.value = root.sw("keyboard_filter").ms || 45 }
-                            }
-                        }
-                    }
-
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        Layout.topMargin: Kirigami.Units.largeSpacing
-                        wrapMode: Text.Wrap
-                        opacity: 0.6
-                        text: root.running ? root.st.laptop.name + " · " + root.st.laptop.type + " · BIOS " + root.st.laptop.bios
-                              + (root.battery.health ? " · battery health " + root.battery.health + "%" : "")
-                              + " · Laptop Control " + root.st.version : ""
                     }
                 }
-                Item { Layout.preferredHeight: Kirigami.Units.largeSpacing }
             }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+            QQC2.TextField {             // search
+                id: search
+                objectName: "search"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 10; Layout.bottomMargin: 10
+                Layout.preferredWidth: Math.min(460, app.width - 140)
+                leftPadding: 18
+                placeholderText: "Search settings"
+                Accessible.name: "Search settings"
+                readonly property var found: text.trim() === "" ? [] : app.pages.filter(function (p) {
+                    return p.show && text.toLowerCase().trim().split(/\s+/).every(function (w) { return (p.label.toLowerCase() + " " + p.find).indexOf(w) >= 0 })
+                })
+                function go(p) { app.page = p.key; text = ""; focus = false }
+                onAccepted: if (found.length) go(found[0])
+                Keys.onEscapePressed: text = ""
+                background: Rectangle { implicitHeight: 34; radius: 17; color: "transparent"; border.width: search.activeFocus ? 2 : 1; border.color: search.activeFocus ? app.accent : "#6b6f7b" }
+                QQC2.Popup {
+                    y: search.height + 4
+                    width: search.width
+                    visible: search.activeFocus && search.text.trim() !== ""
+                    closePolicy: QQC2.Popup.NoAutoClose
+                    ColumnLayout {
+                        width: parent.width
+                        QQC2.Label { visible: !search.found.length; text: "Nothing found"; color: app.dim }
+                        Repeater {
+                            model: search.found
+                            delegate: QQC2.ItemDelegate { required property var modelData; Layout.fillWidth: true; text: modelData.label; onClicked: search.go(modelData) }
+                        }
+                    }
+                }
+            }
+            Notice { visible: !app.running && app.st.service !== "starting"; text: "Can't reach the Laptop Control service: " + (app.st.error || "") }
+            Notice { visible: app.isLegion && !app.st.driver.legion; tone: "#ffc36b"
+                text: "The Legion driver isn't loaded, so most settings are missing. In a terminal: sudo modprobe legion_laptop" }
+            Notice { visible: app.isMsi && !app.st.driver.msi; tone: "#ffc36b"
+                text: "The MSI driver isn't running, so most settings are missing. In Checkup, apply “MSI fan, power and battery driver”, then restart." }
+            Notice { visible: app.running && app.st.vantage === true; tone: "#ffc36b"
+                text: "The old Lenovo Vantage is still installed. In a terminal: sudo laptopctl remove-vantage" }
+            Notice { visible: app.error !== ""; text: app.error }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: app.running
+                HomePage { anchors.fill: parent; visible: app.page === "home" }
+                PerformancePage { anchors.fill: parent; visible: app.page === "performance" }
+                PowerPage { anchors.fill: parent; visible: app.page === "power" }
+                DisplayPage { anchors.fill: parent; visible: app.page === "display" }
+                SoundPage { anchors.fill: parent; visible: app.page === "sound" }
+                InputPage { anchors.fill: parent; visible: app.page === "input" }
+                LightingPage { anchors.fill: parent; visible: app.page === "light" }
+                MacroPage { anchors.fill: parent; visible: app.page === "macro" }
+                UpdatesPage { anchors.fill: parent; visible: app.page === "updates" }
+                DiagnosticsPage { anchors.fill: parent; visible: app.page === "diagnostics" }
+                AutomationPage { anchors.fill: parent; visible: app.page === "automation" }
+                DetailsPage { anchors.fill: parent; visible: app.page === "details" }
+            }
+            Item { Layout.fillHeight: true; visible: !app.running }
         }
     }
 }

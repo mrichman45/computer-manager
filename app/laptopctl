@@ -27,6 +27,15 @@
   laptopctl light edit LOOK SETTING=VALUE...            effect, color, color2, speed, brightness, reactive,
                                                         reactive_color, fade; LOOK can also be battery or game
   laptopctl light new NAME [LIKE] | light delete NAME   a look of your own, starting as a copy of LIKE
+  laptopctl light keys LOOK COLOR|none LIGHT...         give single keys their own color (the app has a picture)
+  laptopctl macro [off|always|game]                     Legion: the number pad's macro keys, and when they work
+  laptopctl macro set KEY EVENTS [REPEAT] [nowaits]     EVENTS: CODE:1 or 0:MS,... (the app records them)
+  laptopctl macro delete KEY
+  laptopctl autoclose [APP on|off]                      apps to close when a Steam game starts
+  laptopctl info                                        battery, drives, processor and model
+  laptopctl screen [rate HZ | vrr never|always|automatic]   the built-in screen
+  laptopctl checkup                                     open Checkup, for the hardware tests
+  laptopctl updates | laptopctl update                  list waiting updates | install them in Konsole
   laptopctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
   laptopctl kbd-light 0..3                              MSI: the keyboard's light
   laptopctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
@@ -50,13 +59,15 @@ NAMES = {"power_limits": "Lenovo's power limits", "fan_full": "Fans at full spee
          "touchpad": "Touchpad", "usb_charging": "USB charging when off",
          "camera": "Camera", "rtx_audio": "RTX HDMI audio", "keyboard_filter": "Keyboard filter", "lenovo_keys": "Lenovo keys",
          "legion_power": "Power automation", "legion_session": "Session automation",
-         "keyboard_light": "Keyboard lighting", "fn_left": "Fn key on the left", "speaker_tuning": "Speaker tuning"}
+         "keyboard_light": "Keyboard lighting", "fn_left": "Fn key on the left", "speaker_tuning": "Speaker tuning",
+         "auto_close": "Auto close"}
 TUNING = f"{os.environ.get('LAPTOP_CONTROL_HOME', os.path.expanduser('~'))}/.local/bin/msi-speaker-tuning"    # Checkup's step speaker-tuning
 LIGHT_UNIT = "laptop-control-light.service"
 FN_UNIT, OLD_FN = "laptop-control-fn.service", "legion-fn.service"
 SESSION_UNIT = "legion-session.service"
 SESSION_KEYS = {"lenovo_keys": (FN_UNIT, "graphical-session.target"), "legion_session": (SESSION_UNIT, "default.target"),
                 "keyboard_light": (LIGHT_UNIT, "graphical-session.target")}
+ANYWHERE = {"auto_close": ("laptop-control-autoclose.service", "graphical-session.target")}      # not only on a Legion
 GPU_TOOLS = ("gpu-run", "game-gpu", "steam-gpu", "gpu-app")     # menu entries, Steam and Heroic use them in ~/.local/bin
 HOME = os.environ.get("LAPTOP_CONTROL_HOME", os.path.expanduser("~"))
 USER_UNITS = f"{HOME}/.config/systemd/user"
@@ -131,15 +142,17 @@ def user_systemctl(*args):
 
 def session_switch(st, key):
     """These run in your own session, so this command looks after them, not the root service."""
-    unit, target = SESSION_KEYS[key]
-    legion = bool(st.get("laptop", {}).get("legion"))
+    unit, target = {**SESSION_KEYS, **ANYWHERE}[key]
+    legion = key in ANYWHERE or bool(st.get("laptop", {}).get("legion"))
     return {"available": legion, "on": os.path.lexists(f"{USER_UNITS}/{target}.wants/{unit}") if legion else None}
 
 
 def status():
     st = ask({"cmd": "status"})
     if "switches" in st:
-        st["switches"].update({k: session_switch(st, k) for k in SESSION_KEYS})
+        st["switches"].update({k: session_switch(st, k) for k in (*SESSION_KEYS, *ANYWHERE)})
+        import info
+        st["cpu"], st["memory"], st["drives"], st["battery_details"] = info.cpu(), info.memory(), info.drives(), info.battery()
         if st["laptop"].get("legion"):
             import lighting
             st["light"] = lighting.overview()
@@ -168,9 +181,9 @@ def set_session_switch(key, on):
     st = ask({"cmd": "status"})
     if "switches" not in st:
         return st
-    if not st["laptop"]["legion"]:
+    if key not in ANYWHERE and not st["laptop"]["legion"]:
         return {"ok": False, "error": "this only works on a Legion"}
-    problem = user_systemctl("enable" if on else "disable", "--now", SESSION_KEYS[key][0])
+    problem = user_systemctl("enable" if on else "disable", "--now", {**SESSION_KEYS, **ANYWHERE}[key][0])
     return {"ok": not problem, "error": problem} if problem else {"ok": True}
 
 
@@ -326,11 +339,13 @@ def light(a, as_json):
             return 0
         if a[0] == "edit" and len(a) > 2:
             lighting.edit(a[1], lighting.parse(a[2:]))
+        elif a[0] == "keys" and len(a) > 3:
+            lighting.color_keys(a[1], a[2], a[3:])
         elif a[0] == "new" and len(a) in (2, 3):
             lighting.create(*a[1:])
         elif a[0] == "delete" and len(a) == 2:
             lighting.delete(a[1])
-        elif len(a) == 1 and a[0] not in ("edit", "new", "delete"):
+        elif len(a) == 1 and a[0] not in ("edit", "keys", "new", "delete"):
             look = lighting.pick(a[0])
             if not as_json:
                 print("Look:", lighting.label(look))
@@ -345,6 +360,84 @@ def light(a, as_json):
         return 1
     print(json.dumps({"ok": True}) if as_json else "Done.")
     return 0
+
+
+def answer(as_json, work, words):
+    """Run work(); print its result as JSON or words(result). A ValueError or OSError is the reason it didn't happen."""
+    try:
+        r = work()
+    except (OSError, ValueError) as e:
+        print(json.dumps({"ok": False, "error": str(e)}) if as_json else f"Not done: {e}", file=sys.stdout if as_json else sys.stderr)
+        return 1
+    print(json.dumps({"ok": True, **(r if isinstance(r, dict) else {})}) if as_json else words(r))
+    return 0
+
+
+def macro(a, as_json):
+    def work():
+        st = ask({"cmd": "status"})
+        m = st.get("macros")
+        if not m:
+            raise ValueError(st.get("error") or "this only works on a Legion")
+        new = {"when": m["when"], "keys": dict(m["keys"])}
+        if a and a[0] in ("off", "always", "game") and len(a) == 1:
+            new["when"] = a[0]
+        elif a and a[0] == "delete" and len(a) == 2 and a[1] in new["keys"]:
+            del new["keys"][a[1]]
+        elif a and a[0] == "set" and 3 <= len(a) <= 5:
+            events = [[int(x) for x in e.split(":")] for e in a[2].split(",")]
+            rest = [x for x in a[3:] if x != "nowaits"]
+            new["keys"][a[1]] = {"events": events, "repeat": int(rest[0]) if rest else 1, "waits": "nowaits" not in a}
+            if new["when"] == "off" and not m["keys"]:
+                new["when"] = "always"                   # the first one: it should do something
+        elif a:
+            raise ValueError("see laptopctl --help")
+        else:
+            return m
+        r = ask({"cmd": "set", "key": "macros", "value": new}, timeout=30)
+        if not r.get("ok"):
+            raise ValueError(r.get("error", "no reason given"))
+        return new
+    return answer(as_json, work, lambda m: "Macros: " + {"off": "off", "always": "always on", "game": "while a Steam game runs"}[m["when"]]
+                  + "".join(f"\n  {k}: {sum(e[1] for e in v['events'])} key presses" + (f", {v['repeat']} times" if v["repeat"] > 1 else "")
+                            for k, v in sorted(m["keys"].items())))
+
+
+def autoclose(a, as_json):
+    import desk
+    if len(a) == 2 and a[1] in ("on", "off"):
+        apps = [x for x in desk.close_list() if x != a[0]] + ([a[0]] if a[1] == "on" else [])
+        return answer(as_json, lambda: desk.set_close_list(apps), lambda r: "Done.")
+    return answer(as_json, lambda: {"apps": desk.close_overview()},
+                  lambda r: "\n".join(f"{'*' if x['on'] else ' '} {x['key']}" + ("" if x["running"] else " (not running)") for x in r["apps"]) or "No apps are running.")
+
+
+def show_info(as_json):
+    import info
+    def words(r):
+        b, gb = r["battery"], lambda n: f"{n / 1e9:.0f} GB"
+        out = [f"{x['name']:<18}{x['value']}" for x in r["device"]]
+        if b:
+            out += [f"{'Battery':<18}{b['now']} of {b['full']} Wh now, {b['design']} Wh when new" + (f", {b['cycles']} cycles" if b["cycles"] else "")]
+        return "\n".join(out + [f"{d['where']:<18}{gb(d['used'])} of {gb(d['total'])}  {d['model']}" for d in r["drives"]])
+    import shutil
+    return answer(as_json, lambda: {"checkup": bool(shutil.which("checkup")), "device": info.device(), "battery": info.battery(), "drives": info.drives()}, words)
+
+
+def desktop(a, as_json):
+    """screen, updates, update"""
+    import desk
+    if a[0] == "screen" and len(a) == 3:
+        return answer(as_json, lambda: desk.set_screen(a[1], a[2]), lambda r: "Done.")
+    if a[0] == "screen":
+        return answer(as_json, lambda: {"screen": desk.screen()}, lambda r: f"{r['screen']['size']}, {r['screen']['hz']} Hz (offers "
+                      f"{', '.join(map(str, r['screen']['rates']))}), adaptive refresh rate: {r['screen']['vrr'] or 'not offered'}")
+    if a[0] == "update":
+        return answer(as_json, desk.update_terminal, lambda r: "Konsole is updating.")
+    if a[1:] == ["history"]:
+        return answer(as_json, lambda: {"history": desk.history()}, lambda r: "\n".join(f"{h['date']}: {h['count']} packages" for h in r["history"]))
+    return answer(as_json, lambda: {"updates": desk.updates(), "history": desk.history()},
+                  lambda r: "\n".join(f"{u['name']} {u['old']} -> {u['new']}" for u in r["updates"]) or "Everything is up to date.")
 
 
 def transfer():
@@ -390,7 +483,7 @@ def transfer():
 
 
 def change(key, value, as_json):
-    r = set_speaker_tuning(value) if key == "speaker_tuning" else set_session_switch(key, value) if key in SESSION_KEYS else ask({"cmd": "set", "key": key, "value": value}, 90)
+    r = set_speaker_tuning(value) if key == "speaker_tuning" else set_session_switch(key, value) if key in SESSION_KEYS or key in ANYWHERE else ask({"cmd": "set", "key": key, "value": value}, 90)
     if r.get("ok") and key == "touchpad":
         kde_touchpad(value)
     if as_json:
@@ -549,6 +642,17 @@ def main(argv):
         return change("filter_ms", int(a[1]), as_json)
     if a[0] == "light":
         return light(a[1:], as_json)
+    if a[0] == "macro":
+        return macro(a[1:], as_json)
+    if a[0] == "autoclose":
+        return autoclose(a[1:], as_json)
+    if a == ["info"]:
+        return show_info(as_json)
+    if a == ["checkup"]:
+        import desk
+        return answer(as_json, lambda: desk.launch("checkup"), lambda r: "Checkup is opening.")
+    if a[0] in ("screen", "updates", "update"):
+        return desktop(a, as_json)
     if a == ["transfer"]:
         return transfer()
     if a == ["check"]:

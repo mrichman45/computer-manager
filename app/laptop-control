@@ -1,8 +1,8 @@
 #!/bin/sh
-# Laptop Control: the settings app. Plain QML (app/qml/Main.qml, Kirigami), run by Qt's qml runtime with the
-# desktop's Qt Quick Controls style, so it looks like the rest of KDE.
+# Laptop Control: the settings app. Plain Qt Quick (app/qml), run by Qt's qml runtime. It draws its own dark
+# controls on Qt's Basic style, so it needs no KDE libraries of its own.
 APP="${LAPTOP_CONTROL_QML:-/usr/share/laptop-control/app/Main.qml}"
-export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-org.kde.desktop}"
+export QT_QUICK_CONTROLS_STYLE=Basic
 for qml in qml6 /usr/lib/qt6/bin/qml qml; do
     if command -v "$qml" >/dev/null 2>&1; then
         exec "$qml" "$APP" "$@"

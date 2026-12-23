@@ -83,6 +83,28 @@ where they always were.
 files in `/var/lib/laptop-control/` and `~/.local/state/laptop-control/`. A script whose code you changed is left alone, and
 the differences are saved there. The old Webcam Switch widget goes; the camera is in the app and the panel widget.
 
+## The app
+
+Pages down the left side, laid out like Vantage: Home, Performance, Power, Display, Sound and camera, Input, Lighting, Macro keys,
+System update, Diagnostics, Automation and Device details. Search finds a setting's page. A laptop only shows the pages it has something for.
+
+| Page | New in 0.9.0 |
+|---|---|
+| Performance | processor speed and load, memory, drives; **Auto close** closes the apps you tick when a Steam game starts (`laptop-control-autoclose.service`, in your session) |
+| Power | charge in Wh, wear, charge cycles, time left |
+| Display | refresh rate and adaptive refresh rate, through KDE's `kscreen-doctor` |
+| Lighting | a picture of the keyboard: click keys to give them their own color |
+| Macro keys | Legion: recorded key presses on the number pad's 0 to 9 |
+| System update | waiting updates (`checkupdates`), history, and an Install button that opens Konsole |
+| Diagnostics | temperatures, fans and load over the last five minutes; opens Checkup for hardware tests |
+
+**Macro keys:** `laptop-control-macros.service` runs as root, only while there are macros. It doesn't take the keyboard over: it gives only the
+keys with a macro another code in the kernel, and gives them their number back when it stops. Recording happens in the app's window; nothing
+else you type is recorded. Macros are saved as plain text in `/var/lib/laptop-control/macros.json`, so don't put passwords in them.
+
+Not taken over from Vantage: GPU overclock (no overclocking here), Network Boost, WiFi Security, Super Resolution, speaker noise cancelling
+and Tobii.
+
 ## Keyboard lighting (Legion Pro 7 16IRX8H)
 
 `keyboard-light` sets the 101 keys and the front light strip itself, over USB. It replaces keyfx and OpenRGB and needs

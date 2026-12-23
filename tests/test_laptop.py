@@ -169,7 +169,7 @@ class OtherLenovo(Base):
         put(f"{SYS}/class/hwmon/hwmon5/name", "coretemp")
         s = daemon.Service()
         st = s.status()
-        self.assertEqual({k for k, v in st["switches"].items() if v["available"]}, {"charge_limit", "fn_lock", "usb_charging"})
+        self.assertEqual({k for k, v in st["switches"].items() if v["available"]} - {"auto_close"}, {"charge_limit", "fn_lock", "usb_charging"})
         self.assertEqual((st["laptop"]["legion"], st["rtx"], st["graphics"]["available"], st["sensors"]["cpu_temp"]),
                          (False, None, False, 51))
         for q in (dict(key="charge_limit", value=False), dict(key="mode", value="performance")):
@@ -531,7 +531,7 @@ class Lighting(LegionBase):
         lighting.replace(lighting.CONFIG, text)
 
     def test_table(self):
-        self.assertEqual((len(light.LIGHTS), len(set(light.LIGHTS)), len(light.KEY_LIGHT), {len(r) for r in light.GRID}), (111, 111, 100, {20}))
+        self.assertEqual((len(light.LIGHTS), len(set(light.LIGHTS)), len(light.KEY_LIGHT) - 10, {len(r) for r in light.GRID}), (111, 111, 100, {20}))
 
     def test_static_color_and_nothing_more_to_send(self):
         self.use('[default]\neffect = "static"\ncolor = "#102030"\nreactive = "off"\n')
@@ -662,6 +662,25 @@ class Lighting(LegionBase):
             was = get(lighting.CONFIG)
             self.assertEqual(self.run_cli("light", *bad)[0], 1, bad); self.assertEqual(get(lighting.CONFIG), was)
 
+    def test_keys_with_their_own_color(self):
+        self.use(KEYFX_CONFIG + '[default.keys]\n"6d" = "#010203"\n')
+        self.steps(); self.assertEqual(self.color(30), (1, 2, 3))
+        lighting.pick("sunset"); self.assertNotIn("keys", lighting.merged(lighting.load(), "sunset"), "they belong to one look")
+        self.assertEqual(self.run_cli("light", "keys", "sunset", "00FF00", "6d", "f5")[0], 0)
+        self.steps(); self.assertEqual((self.color(30), self.chip["colors"][0x1F5]), ((0, 255, 0), (0, 255, 0))); self.assertNotEqual(self.color(31), (0, 255, 0))
+        self.assertEqual({l["key"]: l["keys"] for l in cli.status()["light"]["looks"]}["sunset"], {"6d": "#00ff00", "f5": "#00ff00"})
+        self.run_cli("light", "edit", "sunset", "speed=2"); self.run_cli("light", "new", "copy", "sunset")
+        self.assertEqual(lighting.load()["looks"]["copy"]["keys"]["6d"], "#00ff00")
+        self.run_cli("light", "keys", "sunset", "none", "6d", "f5"); self.assertNotIn("keys", lighting.load()["looks"]["sunset"])
+        self.game = 7; self.steps(); self.assertNotEqual(self.color(30), (0, 255, 0))
+        for bad in (["green", "6d"], ["00ff00", "xyz"], ["00ff00"]):
+            self.assertEqual(self.run_cli("light", "keys", "sunset", *bad)[0], 1)
+
+    def test_the_picture_has_every_light(self):
+        import re
+        ids = re.findall(r'\["([0-9a-f]{2})", "', open(f"{APP}/qml/Board.qml").read()) + [f"f{x}" for x in "56789abcde"]
+        self.assertEqual(set(ids), set(light.INDEX))
+
     def test_default_file(self):
         self.assertEqual({k: v for k, v in lighting.load()["default"].items() if k in lighting.BASE}, lighting.BASE)
         self.assertFalse(os.path.exists(lighting.CONFIG), "looking doesn't make a file, or keyfx's looks wouldn't be taken over")
@@ -714,7 +733,7 @@ class Lighting(LegionBase):
     def test_nothing_to_install(self):
         """Only Python's standard library."""
         import ast
-        for f in ("lighting.py", "legion/keyboard-light", "laptopctl", "hw.py", "laptopctld"):
+        for f in ("lighting.py", "games.py", "info.py", "desk.py", "macros.py", "auto-close", "legion/macro-keys", "legion/keyboard-light", "laptopctl", "hw.py", "laptopctld"):
             for n in ast.walk(ast.parse(open(f"{APP}/{f}").read())):
                 for m in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []:
                     self.assertTrue(m.split(".")[0] in sys.stdlib_module_names or os.path.exists(f"{APP}/{m}.py"), (f, m))
@@ -754,7 +773,7 @@ class Msi(LegionBase):
         self.assertEqual(st["laptop"], dict(name="MSI GF75 Thin 10SCXR", type="MS-17F4", bios="", legion=False))
         self.assertEqual((st["msi"], st["driver"], st["mode"], st["modes"]), (True, dict(legion=False, ideapad=False, msi=True), None,
                                                                               ["quiet", "balanced", "performance", "turbo"]))
-        self.assertEqual({k for k, v in st["switches"].items() if v["available"]}, {"charge_limit", "camera", "fan_full", "fn_left"})
+        self.assertEqual({k for k, v in st["switches"].items() if v["available"]} - {"auto_close"}, {"charge_limit", "camera", "fan_full", "fn_left"})
         self.assertEqual(st["sensors"], dict(cpu_temp=58, gpu_temp=None, fans=[dict(name="CPU fan", rpm=3100), dict(name="GPU fan", rpm=0)]))
         self.assertFalse([p for p in self.reads if "gpu/realtime_temp" in p], "asleep, so there's nothing to ask")
         self.assertEqual(st["kbd_backlight"], dict(available=True, level=1, max=3)); self.assertNotIn("light", st)
@@ -810,7 +829,7 @@ class Msi(LegionBase):
     def test_without_the_full_driver(self):
         shutil.rmtree(self.ec); shutil.rmtree(self.led); os.unlink(self.limit)
         st = cli.status()
-        self.assertEqual((st["modes"], {k for k, v in st["switches"].items() if v["available"]}), ([], set()))
+        self.assertEqual((st["modes"], {k for k, v in st["switches"].items() if v["available"]} - {"auto_close"}), ([], set()))
         self.assertIn("MSI driver isn't running", self.run_cli()[1])
         self.assertEqual(self.run_cli("set", "fan_full", "on")[0], 1)
 
@@ -827,6 +846,188 @@ class Msi(LegionBase):
         put(f"{SYS}/class/dmi/id/sys_vendor", "LENOVO"); put(self.limit, 80)
         st = cli.status()
         self.assertFalse(st["msi"] or st["switches"]["charge_limit"]["available"] or st["kbd_backlight"]["available"])
+
+
+macro = script("legion/macro-keys")
+autoclose = script("auto-close")
+import desk, info, macros
+
+
+class Info(LegionBase):
+    def setUp(self):
+        super().setUp()
+        self.proc, info.PROC = info.PROC, f"{TMP}/proc"
+        put(f"{TMP}/proc/stat", "cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 1 1 1"); put(f"{TMP}/proc/meminfo", "MemTotal:  32000000 kB\nMemAvailable: 20000000 kB")
+        put(f"{TMP}/proc/cpuinfo", "processor : 0\nmodel name\t: 13th Gen Intel(R) Core(TM) i9-13900HX")
+        for n, v in ((0, 1530000), (1, 900000)):
+            put(f"{SYS}/devices/system/cpu/cpu{n}/cpufreq/scaling_cur_freq", v); put(f"{SYS}/devices/system/cpu/cpu{n}/cpufreq/cpuinfo_max_freq", 5400000)
+
+    def tearDown(self):
+        info.PROC = self.proc
+        super().tearDown()
+
+    def test_cpu_and_memory(self):
+        self.assertEqual(info.cpu(), dict(ghz=1.53, max_ghz=5.4, busy=150, total=1000))
+        self.assertEqual(info.memory()["used"], 12000000 * 1024)
+
+    def bat(self, **files):
+        for n, v in files.items():
+            put(f"{SYS}/class/power_supply/BAT0/{n}", v)
+        return info.battery()
+
+    def test_battery(self):
+        b = self.bat(energy_now=52470000, energy_full=88920000, energy_full_design=99900000, cycle_count=286, technology="Li-ion", power_now=30000000, status="Discharging", temp=200)
+        self.assertEqual(b, dict(now=52.47, full=88.92, design=99.9, cycles=286, chemistry="Li-ion", temp=20, watts=30.0, minutes=105, state="Discharging"))
+        self.assertEqual(self.bat(status="Charging")["minutes"], 73)
+        self.assertEqual((self.bat(power_now=0, cycle_count=0)["minutes"], info.battery()["cycles"]), (None, None))
+
+    def test_battery_in_ampere_hours(self):
+        for n in ("energy_full", "energy_full_design", "power_now"):
+            os.unlink(f"{SYS}/class/power_supply/BAT0/{n}")
+        b = self.bat(charge_now=2000000, charge_full=4000000, charge_full_design=4500000, voltage_min_design=11400000, voltage_now=12000000, current_now=1000000, status="Discharging")
+        self.assertEqual((b["now"], b["full"], b["watts"], b["minutes"]), (22.8, 45.6, 12.0, 114))
+
+    def test_drives(self):
+        real = f"{SYS}/devices/pci/nvme/nvme0n1"
+        put(f"{real}/device/model", "SAMSUNG X"); put(f"{real}/size", 2 * 10**9); put(f"{real}/nvme0n1p2/partition", 2); put(f"{SYS}/devices/virtual/dm-0/size", 1)
+        os.makedirs(f"{SYS}/class/block"); os.makedirs(f"{SYS}/devices/virtual/dm-0/slaves/nvme0n1p2")
+        for n, t in (("nvme0n1", real), ("nvme0n1p2", f"{real}/nvme0n1p2"), ("dm-0", f"{SYS}/devices/virtual/dm-0")):
+            os.symlink(t, f"{SYS}/class/block/{n}")
+        self.assertEqual([info.disk_of(f"/dev/{x}") for x in ("nvme0n1p2", "dm-0", "nvme0n1")], ["nvme0n1"] * 3)
+        put(f"{TMP}/proc/self/mounts", "/dev/nvme0n1p2 / btrfs rw 0 0\n/dev/nvme0n1p2 /home btrfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n//nas/x /mnt cifs rw 0 0\n/dev/sdz1 /gone\\040disk ext4 rw 0 0")
+        old, os.statvfs = os.statvfs, lambda p: type("S", (), dict(f_blocks=10**9, f_bfree=2 * 10**8, f_frsize=1000))() if p == "/" else (_ for _ in ()).throw(OSError(2, "gone"))
+        try:
+            self.assertEqual(info.drives(), [dict(where="/", disk="nvme0n1", model="SAMSUNG X", used=8 * 10**11, total=10**12)])
+        finally:
+            os.statvfs = old
+        self.assertIn(dict(name="Drives", value="SAMSUNG X (1.0 TB)"), info.device())
+
+    def test_device_never_asks_the_card(self):
+        rows = {r["name"]: r["value"] for r in info.device()}
+        self.assertEqual((rows["Model"], rows["Processor"]), ("Legion Pro 7 16IRX8H", "13th Gen Intel Core i9-13900HX"))
+        self.assertEqual(self.run_cli("info")[0], 0); self.assertEqual(self.run_cli("--json")[0], 0)
+        self.assertFalse([p for p in self.reads if GPU in p and not p.endswith(hw.RTX_SAFE)])
+
+
+class Desk(LegionBase):
+    def setUp(self):
+        super().setUp()
+        self.real, self.ran, self.replies = desk.run, [], {}
+        desk.run = lambda *c, **k: (self.ran.append(c), subprocess.CompletedProcess(c, *self.replies.get(c[0], (0, "", ""))))[1]
+
+    def tearDown(self):
+        desk.run = self.real
+        super().tearDown()
+
+    def test_screen(self):
+        size = dict(width=2560, height=1600)
+        modes = [dict(id="1", refreshRate=240.0, size=size), dict(id="2", refreshRate=60.001, size=size), dict(id="3", refreshRate=60, size=dict(width=1920, height=1200))]
+        outs = [dict(name="HDMI-A-1", enabled=True), dict(name="eDP-1", enabled=True, currentModeId="1", modes=modes, vrrPolicy=2)]
+        self.replies["kscreen-doctor"] = (0, json.dumps(dict(outputs=outs)), "")
+        self.assertIn("240 Hz (offers 60, 240), adaptive refresh rate: automatic", self.run_cli("screen")[1])
+        self.assertEqual(self.run_cli("screen", "rate", "60")[0], 0); self.assertEqual(self.ran[-1], ("kscreen-doctor", "output.eDP-1.mode.2"))
+        self.assertEqual(self.run_cli("screen", "vrr", "never")[0], 0); self.assertEqual(self.ran[-1], ("kscreen-doctor", "output.eDP-1.vrrpolicy.never"))
+        self.assertEqual(self.run_cli("screen", "rate", "165")[0], 1)
+        del outs[1]["vrrPolicy"]; self.replies["kscreen-doctor"] = (0, json.dumps(dict(outputs=outs)), "")
+        self.assertEqual(self.run_cli("screen", "vrr", "always")[0], 1)
+        self.replies["kscreen-doctor"] = (127, "", "x"); self.assertIn("kscreen", self.run_cli("screen")[1])
+
+    def test_updates(self):
+        self.replies["checkupdates"] = (0, "mesa 1-1 -> 2-1\nlinux 3 -> 4\n", "")
+        self.assertIn("mesa 1-1 -> 2-1", self.run_cli("updates")[1])
+        self.replies["checkupdates"] = (2, "", ""); self.assertIn("up to date", self.run_cli("updates")[1])
+        self.replies["checkupdates"] = (1, "", "==> ERROR: Cannot fetch updates"); self.assertEqual(self.run_cli("updates")[0], 1)
+        old, desk.PACMAN_LOG = desk.PACMAN_LOG, f"{TMP}/pacman.log"
+        put(desk.PACMAN_LOG, "[2026-12-13T10:00:00-0500] [ALPM] upgraded a (1 -> 2)\n[2026-12-20T10:00:00-0500] [ALPM] upgraded b (1 -> 2)\n[2026-12-20T10:00:01-0500] [ALPM] installed c (1)\n[2026-12-20T10:00:02-0500] [ALPM] upgraded d (1 -> 2)")
+        self.assertEqual(desk.history(), [dict(date="2026-12-20", count=2, names=["b", "d"]), dict(date="2026-12-13", count=1, names=["a"])])
+        desk.PACMAN_LOG = old
+
+    UNITS = ("app-org.mozilla.firefox@1f2e.service loaded active running x\napp-discord-4242.scope loaded active running x\napp-discord@autostart.service loaded active running x\n"
+             "app-steam@ab.service loaded active running x\napp-org.kde.kdeconnect.daemon@autostart.service loaded active running x\napp-my\\\\x2dapp-77.scope loaded active running x\n")
+
+    def test_auto_close(self):
+        self.replies["systemctl"] = (0, self.UNITS.replace("\\\\", "\\"), "")
+        self.assertEqual(sorted(desk.running_apps()), ["discord", "my-app", "org.mozilla.firefox"])
+        self.assertEqual(self.run_cli("autoclose", "discord", "on")[0], 0); self.assertEqual(self.run_cli("autoclose", "gone", "on")[0], 0)
+        self.assertIn("* discord\n", self.run_cli("autoclose")[1])
+        self.assertEqual(desk.close_apps(), ["discord"])
+        self.assertEqual(self.ran[-1], ("systemctl", "--user", "stop", "--no-block", "app-discord-4242.scope", "app-discord@autostart.service"))
+        old, now = autoclose.games.steam_game, [7]
+        autoclose.games.steam_game = lambda: now[0]
+        try:
+            self.ran.clear()
+            with contextlib.redirect_stdout(io.StringIO()):
+                g = autoclose.step(None); n = len(self.ran); g = autoclose.step(g)
+            self.assertEqual((g, len(self.ran)), (7, n), "once for each game")
+        finally:
+            autoclose.games.steam_game = old
+        self.assertEqual(self.run_cli("autoclose", "discord", "off")[0], 0); self.assertEqual(desk.close_list(), ["gone"])
+
+    def test_auto_close_switch_works_on_any_laptop(self):
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        for want in ("on", "off"):
+            self.assertEqual(self.run_cli("set", "auto_close", want)[0], 0); self.assertEqual(self.on("auto_close"), want == "on")
+
+
+class Macros(LegionBase):
+    def test_commands(self):
+        self.assertEqual(self.run_cli("macro", "set", "7", "29:1:0,46:1:90,46:0:60,29:0:40")[0], 0)
+        m = cli.status()["macros"]
+        self.assertEqual((m["when"], m["running"], m["keys"]["7"]), ("always", True, dict(events=[[29, 1, 0], [46, 1, 90], [46, 0, 60], [29, 0, 40]], repeat=1, waits=True)))
+        self.assertEqual(self.run_cli("macro", "set", "0", "30:1:0,30:0:9", "3", "nowaits")[0], 0)
+        self.assertIn("0: 1 key presses, 3 times", self.run_cli("macro")[1])
+        self.assertEqual(self.run_cli("macro", "game")[0], 0); self.assertEqual(cli.status()["macros"]["when"], "game")
+        self.run_cli("macro", "delete", "7"); self.run_cli("macro", "delete", "0"); self.assertFalse(cli.status()["macros"]["running"])
+        for bad in (["set", "a", "30:1:0"], ["set", "1", "116:1:0"], ["set", "1", "30:2:0"], ["set", "1", "x"], ["set", "1", "30:1:0", "99"], ["sometimes"], ["delete", "4"]):
+            self.assertEqual(self.run_cli("macro", *bad)[0], 1, bad)
+        long = ",".join(["30:1:100,30:0:100"] * 200)
+        self.assertEqual(self.run_cli("macro", "set", "1", long)[0], 0); self.assertEqual(self.run_cli("macro", "set", "1", long + ",30:1:0")[0], 1)
+
+    def test_not_on_another_laptop(self):
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")
+        self.assertIsNone(cli.status()["macros"]); self.assertEqual(self.run_cli("macro", "always")[0], 1)
+        self.assertFalse(self.set("macros", dict(when="always", keys={}))["ok"])
+
+    def test_the_keyboard(self):
+        """The kernel's key table, and what comes out of the virtual keyboard."""
+        table = {u: c for u, c in macro.PAD.values()}
+        def ioctl(fd, nr, buf, mutate=False):
+            code, usage = macro.struct.unpack_from("=I", buf, 4)[0], macro.struct.unpack_from("=I", buf, 8)[0]
+            self.assertEqual((len(buf), buf[1]), (40, 4))
+            if nr == macro.EVIOCGKEYCODE_V2: macro.struct.pack_into("=I", buf, 4, table[usage])
+            else: table[usage] = code
+        real, macro.fcntl.ioctl = macro.fcntl.ioctl, ioctl
+        d = f"{SYS}/class/input/event4/device"
+        put(f"{d}/id/vendor", "048d"); put(f"{d}/id/product", "c988"); put(f"{d}/capabilities/key", "7 ffffffffffffffff")
+        shutil.rmtree(f"{TMP}/dev", ignore_errors=True); os.makedirs(f"{TMP}/dev/input"); os.mkfifo(f"{TMP}/dev/input/event4")
+        keys = os.open(f"{TMP}/dev/input/event4", os.O_RDWR | os.O_NONBLOCK); r, w = os.pipe(); os.set_blocking(r, False)
+        press = lambda code: os.write(keys, macro.EVENT.pack(0, 0, 1, code, 1) + macro.EVENT.pack(0, 0, 1, code, 0))
+        def typed():
+            try: data = os.read(r, 65536)
+            except BlockingIOError: return []
+            return [(c, v) for _, _, t, c, v in macro.EVENT.iter_unpack(data) if t == 1]
+        old, macro.log = macro.log, lambda *a: None
+        try:
+            self.run_cli("macro", "set", "7", "30:1:0,30:0:5", "2"); self.run_cli("macro", "set", "3", "48:1:0,48:0:9000")
+            s = macro.Service(macro.Typist(w))
+            s.step(0.01)
+            self.assertEqual(table[0x7005F], 0x297); self.assertEqual(table[0x7005B], 0x293); self.assertEqual(table[0x70062], 82, "0 has no macro")
+            press(0x297); press(82); s.step(0.01); s.typist.thread.join(2)
+            self.assertEqual(typed(), [(30, 1), (30, 0)] * 2)
+            press(0x293); s.step(0.01); time.sleep(0.05); press(0x297); s.step(0.01)       # another macro key stops it, and B is let go
+            self.assertEqual(typed(), [(48, 1), (48, 0)])
+            self.run_cli("macro", "game"); s.step(0.01); self.assertEqual(table, {u: c for u, c in macro.PAD.values()})
+            macro.steam_game, was = (lambda: 5), macro.steam_game
+            s.step(0.01); self.assertEqual(table[0x7005F], 0x297); macro.steam_game = was
+            s.close(); self.assertEqual(table, {u: c for u, c in macro.PAD.values()}, "every key gets its number back")
+        finally:
+            macro.fcntl.ioctl, macro.log = real, old
+            for fd in (keys, r, w): os.close(fd)
+
+    def test_same_codes_everywhere(self):
+        for k, (usage, code) in macro.PAD.items():
+            self.assertEqual(light.KEY_LIGHT[macro.MACRO[k]], light.KEY_LIGHT[code], "a macro key still lights up")
+        self.assertEqual({k: u & 0xFF for k, (u, c) in macro.PAD.items()}, dict(zip("1234567890", range(0x59, 0x63))))
 
 
 def make_vault(packed=True):

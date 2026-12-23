@@ -29,6 +29,13 @@ Lenovo V14 G5 IRL (83HD: no Legion driver, Intel graphics only; its drivers are 
   (`on`/`off`, `left`/`right`); `shift_mode` reads `unspecified` until one is chosen; the charge limit reads 0 when it was never set.
   `fan_mode` is left alone: its `advanced` runs a curve the driver can't show or set. Speaker tuning and `msi-session` stay in
   stability-tester; `laptopctl` only calls `msi-speaker-tuning`. The nine Windows drivers he sent had no MSI Center in them.
+- 0.9.0: the window looks like Vantage (the owner's wish, from 15 screenshots; without Lenovo's logos or names). `app/qml/`: Main.qml is the
+  window (id `app`, state, commands, sidebar, search) and the other files use `app` from it; its own dark controls on Qt's Basic style, no
+  Kirigami. `change()` is for settings (one at a time, `busy`), `query()` for looking. New pages go in `pages`, the stack in Main.qml, and `ALL`
+  in render.py. `ICONS=folder` with a breeze theme gives screenshots with icons.
+  `info.py` (cpu, memory, drives, battery, model), `desk.py` (screen, updates, auto close), `games.py`, `macros.py` (what a macro may be),
+  `auto-close`, `legion/macro-keys` (EVIOCSKEYCODE_V2 on the c988 keyboard: number pad keys become KEY_MACRO codes 0x290 + digit; never grabs it).
+  Colors per key: `[looks.NAME.keys]`, light's two-digit name = color; they belong to one look and never mix with a lower layer's.
 - `app/laptop-control-job`: changes outside laptopctld's sandbox (/etc, /usr/local), run as `laptop-control-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
@@ -61,8 +68,10 @@ while it's there.
 MSI GF75 (0.8.0): nothing yet, only a simulated msi-ec. Which side Fn is on from the factory, whether the modes survive a restart, and
 the names of its fans and battery are unknown.
 
-0.7.0's keyboard lighting is only tested against a simulated keyboard: the reports, taking the profile back after Fn+Space, and
-the lights after sleep.
+0.9.0: nothing yet. Above all macro-keys (does the c988 accept the new codes, do they come back, does recording get the right codes on Wayland),
+adaptive refresh rate, auto close's app names, icons in the user's theme.
+
+0.7.0's keyboard lighting works on the Legion (2026-12-22, also after a restart without keyfx). Not confirmed: Fn+Space, after sleep.
 
 Legion (0.5.1, 2026-12-22): `transfer` kept his settings; `check` never woke the RTX (0.2.0); overdrive, Windows key,
 camera and full-speed fans work (5600-5700 rpm in Custom, held 40 s, back to Performance); Fn+R works. Fn+Esc's signal

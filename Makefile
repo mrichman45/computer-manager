@@ -11,14 +11,16 @@ install:
 	install -Dm644 app/hw.py $(LIB)/hw.py
 	install -Dm644 app/limits.py $(LIB)/limits.py
 	install -Dm644 app/moves.py $(LIB)/moves.py
-	install -Dm644 app/lighting.py $(LIB)/lighting.py
+	install -Dm644 -t $(LIB) app/lighting.py app/games.py app/info.py app/desk.py app/macros.py
+	install -Dm755 app/auto-close $(LIB)/auto-close
+	install -Dm644 data/laptop-control-autoclose.service $(DESTDIR)$(PREFIX)/lib/systemd/user/laptop-control-autoclose.service
 	install -Dm755 -t $(LIB)/legion app/legion/webcam app/legion/rtx-hdmi-audio app/legion/key-debounce app/legion/legion-fn \
-	  app/legion/keyboard-light
+	  app/legion/keyboard-light app/legion/macro-keys
 	install -Dm755 -t $(LIB)/legion app/legion/legion-system app/legion/legion-power app/legion/legion-session \
 	  app/legion/gpu-run app/legion/game-gpu app/legion/steam-gpu app/legion/gpu-app
 	install -Dm755 app/laptop-control-job $(LIB)/laptop-control-job
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system data/legion/laptop-control-debounce.service data/legion/laptop-control-job@.service \
-	  data/legion/legion-system.service
+	  data/legion/legion-system.service data/legion/laptop-control-macros.service
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/user data/legion/laptop-control-fn.service data/legion/legion-session.service \
 	  data/legion/laptop-control-light.service
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/libalpm/hooks data/legion/90-laptop-control-legion.hook
@@ -28,7 +30,7 @@ install:
 	rm -f VERSION.tmp
 	install -Dm755 app/laptopctl $(DESTDIR)$(PREFIX)/bin/laptopctl
 	install -Dm755 app/laptop-control $(DESTDIR)$(PREFIX)/bin/laptop-control
-	install -Dm644 app/qml/Main.qml $(SHARE)/laptop-control/app/Main.qml
+	install -Dm644 -t $(SHARE)/laptop-control/app app/qml/*.qml
 	install -Dm644 data/laptop-control.service $(DESTDIR)$(PREFIX)/lib/systemd/system/laptop-control.service
 	install -Dm644 data/laptop-control.desktop $(SHARE)/applications/laptop-control.desktop
 	install -Dm644 plasmoid/metadata.json $(WIDGET)/metadata.json

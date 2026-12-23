@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""macro-keys: recorded key presses on the number pad's 0 to 9 of the Legion's built-in keyboard.
+
+The keyboard is not taken over: only the keys that have a macro get another code in the kernel's own table (EVIOCSKEYCODE),
+one no program knows, so they stop typing their digit. This plays their macro through a virtual keyboard. Every key gets its
+code back when macros are off, no game runs (if that was chosen), or this stops.
+
+Settings: /var/lib/laptop-control/macros.json, written by laptopctld (see macros.py). Runs as root
+(laptop-control-macros.service) without network. Standard library only. Never records or logs what is typed."""
+import fcntl, glob, json, os, select, signal, struct, sys, threading, time
+LIB = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control")
+sys.path.insert(0, LIB)
+sys.dont_write_bytecode = True
+import macros
+from games import steam_game
+
+SYS, DEV = os.environ.get("LAPTOP_CONTROL_SYS", "/sys"), os.environ.get("LAPTOP_CONTROL_DEV", "/dev")
+FILE = os.environ.get("LAPTOP_CONTROL_STATE", "/var/lib/laptop-control") + "/macros.json"
+KEYBOARD = ("048d", "c988")
+EVENT = struct.Struct("llHHi")
+EV_SYN, EV_KEY = 0, 1
+# key: (its place in the USB keyboard table, its normal code)
+PAD = {str(n): (0x70058 + (n or 10), code) for n, code in enumerate((82, 79, 80, 81, 75, 76, 77, 71, 72, 73))}
+MACRO = {k: 0x290 + int(k) for k in PAD}                 # KEY_MACRO1 and on
+EVIOCGKEYCODE_V2, EVIOCSKEYCODE_V2 = 0x80284504, 0x40284504
+UI_DEV_CREATE, UI_DEV_DESTROY, UI_DEV_SETUP, UI_SET_EVBIT, UI_SET_KEYBIT = 0x5501, 0x5502, 0x405C5503, 0x40045564, 0x40045565
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def load():
+    try:
+        with open(FILE) as f:
+            return macros.check(json.load(f))
+    except FileNotFoundError:
+        return macros.EMPTY
+    except (OSError, ValueError) as e:
+        log(f"can't use {FILE}: {e}")
+        return macros.EMPTY
+
+
+def find():
+    """The built-in keyboard's event device: the part that has letters."""
+    for d in sorted(glob.glob(f"{SYS}/class/input/event*")):
+        if (read(f"{d}/device/id/vendor"), read(f"{d}/device/id/product")) == KEYBOARD:
+            words = read(f"{d}/device/capabilities/key").split()
+            low = int(words[-1], 16) if words else 0
+            if low >> 30 & 1 and low >> 57 & 1:
+                return f"{DEV}/input/{os.path.basename(d)}"
+    return None
+
+
+def entry(usage, code=0):
+    return bytearray(struct.pack("=BBHI", 0, 4, 0, code) + struct.pack("=I", usage) + bytes(28))
+
+
+class Board:
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+        self.held = set()
+
+    def code(self, key):
+        buf = entry(PAD[key][0])
+        fcntl.ioctl(self.fd, EVIOCGKEYCODE_V2, buf, True)
+        return struct.unpack_from("=I", buf, 4)[0]
+
+    def give(self, wanted):
+        """Exactly these keys get a macro's code, all others their own."""
+        for k, (usage, normal) in PAD.items():
+            code = MACRO[k] if k in wanted else normal
+            if self.code(k) != code:
+                fcntl.ioctl(self.fd, EVIOCSKEYCODE_V2, bytes(entry(usage, code)))
+        self.held = set(wanted)
+
+    def pressed(self):
+        """Macro keys pressed since the last call. OSError: the keyboard is gone."""
+        try:
+            data = os.read(self.fd, EVENT.size * 64)
+        except BlockingIOError:
+            return []
+        if not data:
+            raise OSError(19, "the keyboard is gone")
+        back = {v: k for k, v in MACRO.items()}
+        return [back[c] for _, _, t, c, v in EVENT.iter_unpack(data[:len(data) // EVENT.size * EVENT.size]) if t == EV_KEY and v == 1 and c in back]
+
+    def close(self):
+        try:
+            self.give(())
+        except OSError:
+            pass
+        os.close(self.fd)
+
+
+class Typist:
+    """The virtual keyboard. One macro at a time; pressing any macro key while one plays stops it."""
+    def __init__(self, fd=None):
+        if fd is None:
+            fd = os.open(f"{DEV}/uinput", os.O_WRONLY | os.O_CLOEXEC)
+            fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+            for c in range(1, 248):
+                if c not in macros.FORBIDDEN:
+                    fcntl.ioctl(fd, UI_SET_KEYBIT, c)
+            fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 6, 0, 0, 1, b"Laptop Control macros", 0))
+            fcntl.ioctl(fd, UI_DEV_CREATE)
+        self.fd, self.thread, self.halt = fd, None, threading.Event()
+
+    def key(self, code, down):
+        os.write(self.fd, EVENT.pack(0, 0, EV_KEY, code, down) + EVENT.pack(0, 0, EV_SYN, 0, 0))
+
+    def press(self, m):
+        if self.thread and self.thread.is_alive():
+            self.stop()
+            return
+        self.halt.clear()
+        self.thread = threading.Thread(target=self.play, args=(m,), daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.halt.set()
+        if self.thread:
+            self.thread.join(2)
+
+    def play(self, m):
+        down = set()
+        try:
+            for _ in range(m["repeat"]):
+                for code, value, wait in m["events"]:
+                    # without the recorded waits, still slow enough for games to notice
+                    if self.halt.wait(wait / 1000 if m["waits"] else 0.012):
+                        return
+                    self.key(code, value)
+                    down.add(code) if value else down.discard(code)
+        except OSError as e:
+            log("the virtual keyboard stopped:", e)
+        finally:
+            for code in down:                            # never leave a key pressed
+                try:
+                    self.key(code, 0)
+                except OSError:
+                    pass
+
+
+class Service:
+    def __init__(self, typist):
+        self.board, self.typist, self.conf, self.stamp, self.game, self.said = None, typist, macros.EMPTY, None, None, ""
+
+    def wanted(self):
+        when = self.conf["when"]
+        return set(self.conf["keys"]) if when == "always" or when == "game" and self.game else set()
+
+    def look(self):
+        """The settings, the game and the keyboard; about once a second."""
+        try:
+            stamp = os.stat(FILE).st_mtime_ns
+        except OSError:
+            stamp = 0
+        if stamp != self.stamp:
+            self.stamp, self.conf = stamp, load()
+        self.game = steam_game() if self.conf["when"] == "game" else None
+        try:
+            if not self.board:
+                path = find()
+                if not path:
+                    return self.tell("the built-in keyboard isn't there")
+                self.board = Board(path)
+                self.board.held = None
+            if self.board.held != self.wanted():
+                self.board.give(self.wanted())
+                self.tell("macros on: " + (" ".join(sorted(self.board.held)) or "none"))
+        except OSError as e:
+            self.lost(e)
+
+    def tell(self, what):
+        if what != self.said:
+            log(what)
+        self.said = what
+
+    def lost(self, e):
+        self.tell(f"the keyboard: {e.strerror or e}")
+        if self.board:
+            self.board.close()
+        self.board = None
+
+    def step(self, wait=1.0):
+        self.look()
+        if not self.board:
+            time.sleep(wait)
+        elif select.select([self.board.fd], [], [], wait)[0]:
+            try:
+                for k in self.board.pressed():
+                    if k in self.conf["keys"]:
+                        self.typist.press(self.conf["keys"][k])
+            except OSError as e:
+                self.lost(e)
+
+    def close(self):
+        self.typist.stop()
+        if self.board:
+            self.board.close()
+
+
+def main():
+    if "legion" not in read(os.environ.get("LAPTOP_CONTROL_DMI", "/sys/class/dmi/id/product_version")).lower():
+        sys.exit("macro-keys: this only works on a Legion")
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    s = Service(Typist())
+    try:
+        while True:
+            s.step()
+    finally:
+        s.close()
+
+
+if __name__ == "__main__":
+    main()

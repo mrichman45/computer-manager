@@ -4,7 +4,7 @@ this is a development check). Run: python3 tests/qml/render.py"""
 import json, os, sys
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QObject, Slot, QUrl, QTimer, QCoreApplication
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType, qmlRegisterSingletonType, QmlElement, QmlAttached, QmlUncreatable, QmlAnonymous
 from PySide6.QtQuick import QQuickWindow, QQuickView
 from PySide6.QtCore import Property, Signal, QPointF, Qt, QMetaObject, Q_ARG
@@ -88,7 +88,7 @@ for t in ("Label", "Button", "ToolButton", "ProgressBar", "ItemDelegate"):
     qmlRegisterType(QUrl.fromLocalFile(os.path.join(STUBS, "pc_" + t + ".qml")), "org.kde.plasma.components", 3, 0, t)
 
 STATUS = {
-    "service": "running", "version": "0.8.0", "vantage": False,
+    "service": "running", "version": "0.9.0", "vantage": False,
     "laptop": {"name": "Legion Pro 7 16IRX8H", "type": "82WQ", "bios": "KWCN54WW", "legion": True},
     "driver": {"legion": True, "ideapad": True}, "mode": "balanced", "modes": ["quiet", "balanced", "performance", "custom"],
     "switches": dict({k: {"available": True, "on": k in ("charge_limit", "overdrive", "touchpad")} for k in (
@@ -107,6 +107,15 @@ STATUS["light"] = {"current": "sunset", "error": "", "now": {"instead": "", "gam
     dict(LOOK, key=k, label=n, own=k == "sunset", effect=e) for k, n, e in (
         ("auto", "Default", "wave"), ("rainbow", "Rainbow", "rainbow"), ("sunset", "Sunset", "breathing"),
         ("battery", "On battery", "static"), ("game", "While a game runs", "static"))]}
+STATUS["light"]["looks"][2]["keys"] = {"6d": "#ff0000", "43": "#ff0000", "6e": "#ff0000", "58": "#ff0000", "f5": "#00ff00"}
+for l in STATUS["light"]["looks"]:
+    l.setdefault("keys", {})
+STATUS["switches"]["auto_close"] = {"available": True, "on": True}
+STATUS.update(cpu={"ghz": 1.53, "max_ghz": 5.4, "busy": 100, "total": 1000}, memory={"used": 9.6e9, "total": 33.2e9},
+              drives=[{"where": "/run/media/michael/Games", "disk": "nvme1n1", "model": "Samsung SSD 980 PRO 2TB", "used": 1.42e12, "total": 2.0e12},
+                      {"where": "/", "disk": "nvme0n1", "model": "SAMSUNG MZVL21T0HCLR", "used": 0.93e12, "total": 1.0e12}],
+              battery_details={"now": 52.47, "full": 88.92, "design": 99.9, "cycles": 286, "chemistry": "Li-ion", "temp": 20, "watts": 31.2, "minutes": 102, "state": "Discharging"},
+              macros={"when": "always", "running": True, "keys": {"7": {"events": [[29, 1, 0], [46, 1, 90], [46, 0, 60], [29, 0, 40]], "repeat": 2, "waits": True}}})
 BUSY = dict(STATUS, mode="custom", vantage=True, rtx="active", graphics={"available": True, "mode": "hybrid", "pending": "discrete"},
             sensors={"cpu_temp": 88, "gpu_temp": 74, "fans": [{"name": "Fan 1", "rpm": 7000}, {"name": "Fan 2", "rpm": 7100}]},
             switches=dict(STATUS["switches"], overdrive={"available": False, "on": None},
@@ -115,7 +124,8 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            driver={"legion": False, "ideapad": True}, modes=["quiet", "balanced", "performance"],
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
-del V14["light"]
+del V14["light"], V14["macros"]
+V14["switches"]["auto_close"] = {"available": True, "on": False}
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
 off = {k: {"available": False, "on": None} for k in STATUS["switches"]}
@@ -134,14 +144,26 @@ DOWN = {"service": "not running", "ok": False, "error": "the service isn't runni
 class Harness(QObject):
     def __init__(self, status):
         super().__init__()
-        self.status, self.commands = status, []
+        self.status, self.commands, self.n = status, [], 0
     @Slot(str)
     def ran(self, cmd):
         self.commands.append(cmd)
     @Slot(str, result=str)
     def answer(self, cmd):
         if cmd == "laptopctl status --json":
-            return json.dumps(self.status)
+            self.n += 1                                  # the processor's counters move on, so there's a load to show
+            return json.dumps(dict(self.status, cpu=dict(self.status["cpu"], busy=100 + 30 * self.n, total=1000 + 100 * self.n)) if "cpu" in self.status else self.status)
+        if cmd == "laptopctl info --json":
+            return json.dumps({"ok": True, "checkup": True, "device": [{"name": n, "value": v} for n, v in (
+                ("Model", "Legion Pro 7 16IRX8H"), ("Machine type", "82WQ"), ("Serial number", "PF0TEST0"), ("BIOS version", "KWCN54WW"),
+                ("Processor", "13th Gen Intel Core i9-13900HX"), ("Memory", "31.7 GB usable"), ("Drives", "SAMSUNG MZVL21T0HCLR (1.0 TB), Samsung SSD 980 PRO 2TB (2.0 TB)"))]})
+        if cmd == "laptopctl screen --json":
+            return json.dumps({"ok": True, "screen": {"name": "eDP-1", "hz": 240, "rates": [60, 165, 240], "size": "2560 × 1600", "vrr": "automatic"}})
+        if cmd.startswith("laptopctl updates"):
+            return json.dumps({"ok": True, "updates": [{"name": "linux-cachyos", "old": "7.4.1-1", "new": "7.4.2-1"}, {"name": "mesa", "old": "26.3.1-1", "new": "26.3.2-1"}],
+                               "history": [{"date": "2026-12-20", "count": 64, "names": ["mesa", "qt6-base", "nvidia-utils"]}, {"date": "2026-12-13", "count": 1, "names": ["firefox"]}]})
+        if cmd == "laptopctl autoclose --json":
+            return json.dumps({"ok": True, "apps": [{"key": "discord", "label": "Discord", "on": True, "running": True}, {"key": "org.mozilla.firefox", "label": "Firefox", "on": False, "running": True}]})
         if cmd.startswith("cat "):
             return "balanced\n"
         if cmd == "laptopctl set overdrive off --json":
@@ -171,7 +193,7 @@ def run(path, status, pages, prefix):
         view.show()
         win = view
     else:
-        win.resize(700, 1000)
+        win.resize(1280, 900)
     def settle(ms=600):
         t = QTimer(); t.setSingleShot(True); t.start(ms)
         while t.isActive():
@@ -180,35 +202,63 @@ def run(path, status, pages, prefix):
     os.makedirs(SHOTS, exist_ok=True)
     for key in pages:
         if key:
-            root.setProperty("tabKey", key)
-        settle(500)
+            root.setProperty("page", key)
+        settle(700)
         win.grabWindow().save(os.path.join(SHOTS, f"{prefix}-{key or 'main'}.png"))
-    if prefix == "app":          # a refused change: the switch goes back and the reason shows
-        toggle = root.findChild(QObject, "overdrive")
-        middle = toggle.mapToScene(QPointF(toggle.property("width") / 2, toggle.property("height") / 2)).toPoint()
-        n = len(h.commands)
-        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, middle)
-        settle(500)
+    if prefix == "app":
+        sent = lambda: [c for c in h.commands[n:] if "status" not in c and "info" not in c]
+        def click(item):
+            QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, item.mapToScene(QPointF(item.property("width") / 2, item.property("height") / 2)).toPoint())
+        def seen(name):
+            return next(o for o in root.findChildren(QObject, name) if o.property("visible"))
+        # a refused change: the switch goes back and the reason shows
+        root.setProperty("page", "display"); settle(500)
+        n, toggle = len(h.commands), seen("overdrive")
+        click(toggle); settle(500)
         if "laptopctl set overdrive off --json" not in h.commands[n:]:
             warnings.append("clicking the switch sent " + str(h.commands[n:]))
         if not toggle.property("checked") or "didn't change" not in root.property("error"):
             warnings.append("a refused change isn't shown")
-        h.commands = h.commands[:n]
-        # the look editor: opens on the picked look, sends nothing by itself, and a change goes to that look
-        dialog = root.findChild(QObject, "lightDialog")
-        QMetaObject.invokeMethod(dialog, "show")
-        settle(900)
+        # the look editor shows the picked look, sends nothing by itself, and a change goes to that look
+        root.setProperty("page", "light"); settle(2500)
         win.grabWindow().save(os.path.join(SHOTS, "app-light.png"))
-        sent = [c for c in h.commands[n:] if "status" not in c]
-        if sent or not dialog.property("visible") or root.findChild(QObject, "effectBox").property("currentIndex") != 1:
-            warnings.append(f"the look editor didn't open right; sent {sent}")
-        QMetaObject.invokeMethod(dialog, "set", Q_ARG("QVariant", "speed"), Q_ARG("QVariant", "2.00"))
-        QMetaObject.invokeMethod(dialog, "set", Q_ARG("QVariant", "color"), Q_ARG("QVariant", "ff0000"))
+        n, editor = len(h.commands), seen("lightEditor")
+        if sent() or editor.property("key") != "sunset" or seen("effectBox").property("currentIndex") != 1:
+            warnings.append(f"the look editor didn't open right; sent {sent()}")
+        QMetaObject.invokeMethod(editor, "set", Q_ARG("QVariant", "speed"), Q_ARG("QVariant", "2.00"))
+        QMetaObject.invokeMethod(editor, "set", Q_ARG("QVariant", "color"), Q_ARG("QVariant", "ff0000"))
         settle(900)
-        sent = [c for c in h.commands[n:] if "status" not in c]
-        if sent != ["laptopctl light edit sunset speed=2.00 color=ff0000 --json"]:
-            warnings.append(f"the look editor sent {sent}")
-        h.commands = h.commands[:n]
+        if sent() != ["laptopctl light edit sunset speed=2.00 color=ff0000 --json"]:
+            warnings.append(f"the look editor sent {sent()}")
+        # keys: a click on W's place chooses W, and coloring sends its light
+        n, board = len(h.commands), seen("board")
+        u = board.property("u")
+        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, board.mapToScene(QPointF(3.0 * u, 2.5 * u)).toPoint()); settle(300)
+        QMetaObject.invokeMethod(editor, "colorKeys", Q_ARG("QVariant", "00ff00")); settle(400)
+        if sent() != ["laptopctl light keys sunset 00ff00 43 --json"]:
+            warnings.append(f"coloring a key sent {sent()}")
+        # recording a macro: a key held at the end is let go, a repeat is ignored
+        root.setProperty("page", "macro"); settle(300)
+        n, page = len(h.commands), seen("macroPage")
+        page.setProperty("key", "4")
+        QMetaObject.invokeMethod(page, "start")
+        for code, down, ms in ((30, 1, 1000), (30, 1, 1050), (30, 0, 1100), (48, 1, 1250)):
+            QMetaObject.invokeMethod(page, "add", Q_ARG("QVariant", code), Q_ARG("QVariant", down), Q_ARG("QVariant", ms))
+        settle(200); win.grabWindow().save(os.path.join(SHOTS, "app-recording.png"))
+        QMetaObject.invokeMethod(page, "stop", Q_ARG("QVariant", True)); settle(400)
+        if sent() != ["laptopctl macro set 4 30:1:0,30:0:100,48:1:150,48:0:20 1 --json"]:
+            warnings.append(f"recording sent {sent()}")
+        # the charts, with five minutes to show
+        root.setProperty("history", [{"cpu": 50 + i % 40, "gpu": None if i < 60 else 45 + i % 7, "fan1": 2000 + 20 * i, "fan2": 1900 + 20 * i, "load": i % 100} for i in range(149)])
+        root.setProperty("page", "diagnostics"); settle(2500)
+        shot = win.grabWindow(); shot.save(os.path.join(SHOTS, "app-diagnostics.png"))
+        if not any(shot.pixelColor(x, y).name() == "#8fb8ff" for x in range(500, 1100, 7) for y in range(200, 480)):
+            warnings.append("the temperature chart has no line")
+        # search
+        box = seen("search"); box.setProperty("text", "refresh rate"); QMetaObject.invokeMethod(box, "accepted"); settle(200)
+        if root.property("page") != "display":
+            warnings.append("searching for the refresh rate led to " + root.property("page"))
+        h.commands = [c for c in h.commands if "status" in c]
     engine.rootContext().setContextProperty("harness", h)
     for o in engine.rootObjects():
         o.deleteLater()
@@ -216,14 +266,22 @@ def run(path, status, pages, prefix):
     return warnings, h
 
 
+ALL = ["home", "performance", "power", "display", "sound", "input", "light", "macro", "updates", "diagnostics", "automation", "details"]
+PAGES = {"app": ALL, "app-busy": ["home", "performance"], "app-v14": ["home", "performance", "power", "input"], "app-v14-problem": ["performance"],
+         "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"]}
+READS = ("status", "info", "screen", "updates", "autoclose")       # commands that only look
+
+
 if __name__ == "__main__":
     app = QGuiApplication(sys.argv)
+    if os.environ.get("ICONS"):                          # a folder with an icon theme called breeze, for screenshots with icons
+        QIcon.setThemeSearchPaths([os.environ["ICONS"]]); QIcon.setThemeName("breeze")
     failed = False
     main, widget = os.path.join(ROOT, "app", "qml", "Main.qml"), os.path.join(ROOT, "plasmoid", "contents", "ui", "main.qml")
     for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, V14_PROBLEM, "app-v14-problem"), (main, MSI, "app-msi"), (main, MSI_NO_DRIVER, "app-msi-no-driver"), (widget, MSI, "widget-msi"),
                                (widget, STATUS, "widget"), (widget, BUSY, "widget-busy"), (widget, DOWN, "widget-down")):
-        w, h = run(path, status, [""], name)
-        changed = [c for c in h.commands if c.startswith("laptopctl") and "status" not in c]
+        w, h = run(path, status, PAGES[name] if name in PAGES else [""], name)
+        changed = [c for c in h.commands if c.startswith("laptopctl") and not any(c.startswith(f"laptopctl {r}") for r in READS)]
         print(f"{name}: {len(w)} warnings, changes sent without a click: {changed}")
         for x in w: print("  ", x)
         failed |= bool(w) or bool(changed)

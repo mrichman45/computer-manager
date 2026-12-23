@@ -9,6 +9,7 @@ that's switched on, and on a V14 G5 keep Lenovo's power limits (limits.py).
 import grp, json, os, select, signal, socket, sys, time
 sys.path.insert(0, os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control"))
 from limits import BadVault, Keeper
+import macros
 from hw import Laptop, LEGION_KEYS, Refused, STATE, SWITCHES, SYS, wr
 
 RUN = os.environ.get("LAPTOP_CONTROL_RUN", "/run/laptop-control")
@@ -17,6 +18,7 @@ HOLD = f"{RUN}/fan-full"          # exists while full speed is on; legion-system
 GRAPHICS = f"{RUN}/graphics"      # what this boot started with, and what was asked for since (/run is empty at boot)
 VERSION_FILE = os.environ.get("LAPTOP_CONTROL_LIB", "/usr/lib/laptop-control") + "/VERSION"
 LIMITS_OFF = f"{STATE}/power-limits-off"    # exists once the user switched Lenovo's power limits off
+MACROS, MACRO_UNIT = f"{STATE}/macros.json", "laptop-control-macros.service"
 LIMITS_BEFORE = f"{RUN}/limits-before"     # what was set before; a crash leaves it behind
 CPUINFO = os.environ.get("LAPTOP_CONTROL_CPUINFO", "/proc/cpuinfo")
 LIMITS_CHECK, LIMITS_TRIES = 2, 5         # seconds; failures in a row before giving up
@@ -214,6 +216,29 @@ class Service:
             with open(LIMITS_OFF, "w"):
                 pass
 
+    # ---------- macro keys (legion/macro-keys plays them) ----------
+
+    def macros(self):
+        if not self.hw.is_legion():
+            return None
+        try:
+            return dict(macros.check(load(MACROS)), running=self.hw.unit_runs(MACRO_UNIT))
+        except ValueError:
+            return dict(macros.EMPTY, running=False)
+
+    def set_macros(self, value):
+        if not self.hw.is_legion():
+            raise Refused("this only works on a Legion")
+        try:
+            value = macros.check(value)
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        os.makedirs(STATE, exist_ok=True)
+        save(MACROS, value)
+        on = value["when"] != "off" and bool(value["keys"])
+        if on != self.hw.unit_runs(MACRO_UNIT):          # it reads changes by itself while it runs
+            self.hw.systemctl("enable" if on else "disable", "--now", MACRO_UNIT, timeout=20)
+
     # ---------- the questions ----------
 
     def status(self):
@@ -229,7 +254,7 @@ class Service:
                              "fn_left": self.hw.fn_left(),
                              "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
                 "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
-                "vantage": os.path.exists(VANTAGE)}
+                "macros": self.macros(), "vantage": os.path.exists(VANTAGE)}
 
     def set(self, key, value):
         if key == "mode":
@@ -242,6 +267,9 @@ class Service:
             self.hw.set_filter_ms(value)
         elif key == "charge_level":
             self.hw.set_charge_level(value)
+        elif key == "macros":
+            self.set_macros(value)
+            value = f"{value['when']}, {len(value['keys'])} keys"
         elif key == "kbd_backlight":
             self.hw.set_kbd_backlight(value)
         elif not isinstance(value, bool):
@@ -289,8 +317,8 @@ class Service:
             conn.settimeout(2)
             data = b""
             try:
-                while b"\n" not in data and len(data) < 4096:
-                    part = conn.recv(4096)
+                while b"\n" not in data and len(data) < 131072:       # ten long macros fit
+                    part = conn.recv(65536)
                     if not part:
                         break
                     data += part

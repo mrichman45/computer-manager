@@ -162,21 +162,29 @@ def own(data, name):
     return section(data, "looks", name) or ({"effect": name} if name in EFFECTS else {})
 
 
+def layered(*layers):
+    """Later layers win. Keys with their own colours belong to one look: the last layer's, not mixed with the ones below."""
+    d = dict(BASE)
+    for layer in layers:
+        d.pop("keys", None)
+        d.update(layer)
+    return d
+
+
 def merged(data, name):
-    return {**BASE, **section(data, "default"), **own(data, name)}
+    return layered(section(data, "default"), own(data, name))
 
 
 def in_force(data, name="auto", battery=False, appid=None):
     """What the keyboard shows: [default], [battery], the picked look, then [game] and [games.ID]."""
-    d = {**BASE, **section(data, "default")}
-    if battery:
-        d.update({k: v for k, v in section(data, "battery").items() if v != ""})
+    layers = [section(data, "default")]
+    if battery and section(data, "battery"):
+        layers.append({k: v for k, v in section(data, "battery").items() if v != ""})
     if name != "auto":
-        d.update(own(data, name))
+        layers.append(own(data, name))
     if appid is not None:
-        d.update(section(data, "game"))
-        d.update(section(data, "games", str(appid)))
-    return d
+        layers += [s for s in (section(data, "game"), section(data, "games", str(appid))) if s]
+    return layered(*layers)
 
 
 def known(data, name):
@@ -220,13 +228,27 @@ def parse(pairs):
     return out
 
 
-def edit(name, changes):
+def color_keys(name, color, lights):
+    """Give lights (by their two-digit names) a colour of their own in this look; "none" takes it away again."""
+    if color != "none" and not re.fullmatch(r"#?[0-9a-fA-F]{6}", color):
+        raise ValueError(f"not a color: {color}")
+    if not lights or not all(re.fullmatch(r"[0-9a-f]{2}", l) for l in lights):
+        raise ValueError("lights have two-digit names, such as 6d")
+    edit(name, {}, lambda look: [look.setdefault("keys", {}).pop(l, None) if color == "none" else
+                                 look.setdefault("keys", {}).update({l: "#" + color.lstrip("#").lower()}) for l in lights])
+
+
+def edit(name, changes, more=None):
     data = load()
     if name not in SPECIAL and not known(data, name):
         raise ValueError(f"there's no look called {name}")
     whole = {k: v for k, v in merged(data, name).items() if k in BASE}
     where = data.setdefault(SPECIAL[name][1], {}) if name in SPECIAL else data.setdefault("looks", {}).setdefault(name, {})
     where.update({**whole, **changes})
+    if more:
+        more(where)
+    if not where.get("keys"):
+        where.pop("keys", None)
     save(data)
 
 
@@ -237,7 +259,7 @@ def create(title, like="auto"):
         raise ValueError("a name can have letters, numbers and spaces, up to 30")
     if known(data, name) or name in SPECIAL or name in ("next", "prev", "edit", "new", "delete"):
         raise ValueError("that name is taken")
-    data.setdefault("looks", {})[name] = {k: v for k, v in merged(data, like).items() if k in BASE}
+    data.setdefault("looks", {})[name] = {k: v for k, v in merged(data, like).items() if k in BASE or k == "keys"}
     data.setdefault("cycle", {})["looks"] = cycle(data) + [name]
     save(data)
     return pick(name)
@@ -272,7 +294,7 @@ def overview():
     if out["current"] not in names:
         names.append(out["current"])
     for n in names + ["battery", "game"]:
-        look = {k: v for k, v in merged(data, n).items() if k in BASE}
+        look = {"keys": {}, **{k: v for k, v in merged(data, n).items() if k in BASE or k == "keys" and isinstance(v, dict)}}
         out["looks"].append({"key": n, "label": label(n), "own": n not in SPECIAL and n not in EFFECTS, **look})
     return out
 
