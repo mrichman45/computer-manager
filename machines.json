@@ -110,12 +110,12 @@
         "kando-bin",
         "kde-material-you-colors",
         "lenovo-logo-changer",
+        "lib32-libxml2-legacy",
         "libsoup",
         "makemkv-libaacs",
         "nordvpn-gui",
         "nyarch-customize-kde",
         "open-wallpaper-engine",
-        "pagewright",
         "pcsx2",
         "pear-desktop-bin",
         "plasma-splash-nyarch",
@@ -157,6 +157,10 @@
         "guvcview",
         "handbrake",
         "httpdirfs",
+        "hunspell-en_us",
+        "hunspell-es_any",
+        "hunspell-he",
+        "innoextract",
         "intel-media-driver",
         "jdk17-openjdk",
         "komikku",
@@ -204,8 +208,8 @@
         "noisetorch"
       ],
       "services": [
-        "cups-browsed.service",
-        "computer-manager.service"
+        "computer-manager.service",
+        "cups-browsed.service"
       ],
       "user_services": [],
       "groups": [

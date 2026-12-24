@@ -614,7 +614,7 @@ Computer Manager found these on the laptop and added them to its profile, so **M
 
 **Apps**
 ```bash
-sudo pacman -S --needed bup catgirldownloaderqt-git chntpw claude-desktop cups-browsed dolphin-plugins elisa espeak-ng etcher-bin extra-cmake-modules fcitx5 fcitx5-configtool fcitx5-gtk fcitx5-mozc fcitx5-qt fuse2 gamescope-session-cachyos github-cli gst-plugin-va gst-plugins-base gst-plugins-good guvcview handbrake httpdirfs intel-media-driver jdk17-openjdk komikku kup lenovolegionlinux-dkms lib32-gamemode lib32-vulkan-intel libreoffice-fresh-sdk libxml2-legacy mingw-w64-gcc nodejs noise-suppression-for-voice npm nvme-cli nvtop nyancat obs-studio okular papirus-icon-theme plasma-disks plasma-splash-nyarch powertop print-manager python-build python-installer qbittorrent qogir-icon-theme qpdf rustup s-tui sane-airscan skanpage solaar speech-dispatcher turbostat udftools vivaldi vlc-gui-qt vpl-gpu-rt vulkan-intel wit
+sudo pacman -S --needed bup catgirldownloaderqt-git chntpw claude-desktop cups-browsed dolphin-plugins elisa espeak-ng etcher-bin extra-cmake-modules fcitx5 fcitx5-configtool fcitx5-gtk fcitx5-mozc fcitx5-qt fuse2 gamescope-session-cachyos github-cli gst-plugin-va gst-plugins-base gst-plugins-good guvcview handbrake httpdirfs hunspell-en_us hunspell-es_any hunspell-he innoextract intel-media-driver jdk17-openjdk komikku kup lenovolegionlinux-dkms lib32-gamemode lib32-vulkan-intel libreoffice-fresh-sdk libxml2-legacy mingw-w64-gcc nodejs noise-suppression-for-voice npm nvme-cli nvtop nyancat obs-studio okular papirus-icon-theme plasma-disks plasma-splash-nyarch powertop print-manager python-build python-installer qbittorrent qogir-icon-theme qpdf rustup s-tui sane-airscan skanpage solaar speech-dispatcher turbostat udftools vivaldi vlc-gui-qt vpl-gpu-rt vulkan-intel wit
 ```
 
 **AUR apps**
@@ -628,12 +628,12 @@ paru -S --needed galaxybudsclient-bin
 paru -S --needed kando-bin
 paru -S --needed kde-material-you-colors
 paru -S --needed lenovo-logo-changer
+paru -S --needed lib32-libxml2-legacy
 paru -S --needed libsoup
 paru -S --needed makemkv-libaacs
 paru -S --needed nordvpn-gui
 paru -S --needed nyarch-customize-kde
 paru -S --needed open-wallpaper-engine
-paru -S --needed pagewright
 paru -S --needed pcsx2
 paru -S --needed pear-desktop-bin
 paru -S --needed plasma-splash-nyarch
@@ -664,8 +664,8 @@ sudo pacman -Rns alsa-tools noisetorch
 
 **Services**
 ```bash
-sudo systemctl enable --now cups-browsed.service
 sudo systemctl enable --now computer-manager.service
+sudo systemctl enable --now cups-browsed.service
 ```
 
 **Groups** (log out and back in afterwards)
@@ -684,6 +684,13 @@ sudo usermod -aG nopasswdlogin <your-username>
 Entries below are added automatically by Computer Manager when a problem it found has been fixed.
 
 <!-- checkup:fix-log -->
+
+### 2026-12-24 · Lenovo Legion i9 · Speaker amplifiers
+- **Problem:** The speaker fix isn't installed (without it, the speakers may be silent or quiet).
+- **Fix:** Installed the Legion speaker fix (tas2781-fix)
+- **More:** [Speaker amplifiers](#speakers)
+
+
 
 ### 2026-12-16 · Lenovo Legion i9 · Legion services (power, audio, GPU)
 - **Problem:** Not installed: legion-red-limits, legion-red-limits.service, steam-power-watch, steam-power-watch.service; your services off: steam-power-watch.service. 2 other file(s) were edited on this laptop and are left alone.
