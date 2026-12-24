@@ -278,7 +278,7 @@ class Service:
                 "driver": {"legion": bool(self.hw.legion()), "ideapad": bool(self.hw.ideapad()),
                            "msi": bool(self.hw.msi())},
                 "msi": self.hw.is_msi(), "kbd_backlight": self.hw.kbd_backlight(),
-                "mode": self.hw.mode(), "modes": self.hw.modes(),
+                "mode": self.hw.mode(), "modes": self.hw.modes(), "blocked": self.hw.blocked_modes(),
                 "switches": {**{k: self.hw.switch(k) for k in SWITCHES}, "power_limits": self.limits(),
                              **{k: self.hw.extra(k) for k in LEGION_KEYS},
                              "legion_power": {"available": self.power.available(), "on": self.power.on() if self.power.available() else None},
@@ -289,6 +289,8 @@ class Service:
 
     def set(self, key, value):
         if key == "mode":
+            if value in self.hw.blocked_modes():     # before anything else changes
+                raise Refused(self.hw.blocked_modes()[value])
             if self.hold and value != "custom":      # full speed can't outlive Custom mode here
                 self.fans_off(restore_mode=False)
             if self.hw.is_legion() and value == self.hw.mode():

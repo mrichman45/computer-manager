@@ -125,6 +125,7 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
 del V14["light"], V14["macros"]
+BATTERY = dict(STATUS, blocked={"performance": "Performance needs the charger."}, battery={"percent": 73, "state": "Discharging", "charger": False, "watts": 14, "health": 89})
 V14["switches"]["auto_close"] = {"available": True, "on": False}
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
@@ -375,7 +376,7 @@ def run(path, status, pages, prefix):
 
 ALL = ["home", "performance", "tuning", "power", "display", "sound", "input", "light", "macro", "setup", "test", "guide", "updates", "diagnostics", "automation", "details"]
 PAGES = {"app": ALL, "app-busy": ["home", "performance"], "app-v14": ["home", "performance", "power", "input"], "app-v14-problem": ["performance"],
-         "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"], "app-desktop": ["home", "performance", "input", "display"], "app-down": ["setup", "home"]}
+         "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"], "app-battery": ["performance"], "app-desktop": ["home", "performance", "input", "display"], "app-down": ["setup", "home"]}
 READS = ("engine", "status", "info", "screen", "updates", "leftovers", "autoclose", "tuning --json", "automation --json", "self --json")       # commands that only look
 
 
@@ -385,7 +386,7 @@ if __name__ == "__main__":
         QIcon.setThemeSearchPaths([os.environ["ICONS"]]); QIcon.setThemeName("breeze")
     failed = False
     main, widget = os.path.join(ROOT, "app", "qml", "Main.qml"), os.path.join(ROOT, "plasmoid", "contents", "ui", "main.qml")
-    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, DESKTOP, "app-desktop"), (main, V14_PROBLEM, "app-v14-problem"), (main, MSI, "app-msi"), (main, MSI_NO_DRIVER, "app-msi-no-driver"), (widget, MSI, "widget-msi"),
+    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, BATTERY, "app-battery"), (widget, BATTERY, "widget-battery"), (main, DESKTOP, "app-desktop"), (main, V14_PROBLEM, "app-v14-problem"), (main, MSI, "app-msi"), (main, MSI_NO_DRIVER, "app-msi-no-driver"), (widget, MSI, "widget-msi"),
                                (widget, STATUS, "widget"), (widget, BUSY, "widget-busy"), (widget, DOWN, "widget-down")):
         w, h = run(path, status, PAGES[name] if name in PAGES else [""], name)
         changed = [c for c in h.commands if c.startswith("computerctl") and not any(c.startswith(f"computerctl {r}") for r in READS)]

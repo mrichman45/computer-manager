@@ -269,6 +269,13 @@ class Laptop:
         # the kernel never accepts "custom" through this file
         return [m for m in SETTABLE_MODES if m != "custom" and any(PROFILES.get(c) == m for c in offered)]
 
+    def blocked_modes(self):
+        """{mode: why} for modes the laptop has but won't go to right now. A Legion's firmware only allows Performance on the
+        charger (seen on the 16IRX8H, 2026-12-24)."""
+        if self.is_legion() and self.battery()["charger"] is False:
+            return {"performance": "Performance needs the charger."}
+        return {}
+
     def set_mode(self, mode):
         if mode not in self.modes():
             raise Refused(f"this laptop doesn't offer {mode} mode")

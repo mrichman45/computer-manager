@@ -104,8 +104,9 @@ below were written before that: the app, paths, units and commands in them have 
 
 ## Not yet tested on the real laptops
 
-1.0.0: nothing yet. The upgrade itself (pacman's conflict question, the services, the keyboard filter), the password prompt from the engine, a real check, apply and
-stability test, `kde-inhibit`, sharing the guides.
+1.0.0 on the Legion (2026-12-24): the upgrade, both services, every switch and the tuning settings came along (keyboard filter too), and the RTX sleeps on battery.
+Its firmware won't go to Performance on battery, so since 1.0.1 that's refused and greyed out (`blocked_modes()`). Open: Custom on battery, the password prompt from
+the engine, a real check, apply and stability test, `kde-inhibit`, sharing the guides.
 
 Doom Eternal (2026-12-23, 0.11.7): Custom with 150 + 25 W is as fast as Performance (about 155 fps each) with 30 W less on the processor; +60 and +120 MHz core
 work and are taken back, but gain nothing (RTX only 91% busy). Slow frames came 29.9 times a second: half of the screen's 60 Hz (it has 240). To prove: screen at

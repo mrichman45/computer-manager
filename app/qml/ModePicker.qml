@@ -15,7 +15,7 @@ GridLayout {
             Layout.preferredWidth: 1
             leftPadding: 6; rightPadding: 6
             visible: (app.st.modes || []).indexOf(modelData.key) >= 0
-            enabled: app.busy === ""
+            enabled: app.busy === "" && !(app.st.blocked || {})[modelData.key]
             on: app.st.mode === modelData.key
             text: modelData.label
             QQC2.ToolTip.text: app.modeTip(modelData)
@@ -30,5 +30,13 @@ GridLayout {
                 visible: b.on
             }
         }
+    }
+    QQC2.Label {                             // why a mode can't be chosen now
+        visible: text !== ""
+        Layout.columnSpan: parent.columns
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        color: app.dim
+        text: Object.values(app.st.blocked || {}).join(" ")
     }
 }

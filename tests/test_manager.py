@@ -125,6 +125,17 @@ class Settings(Base):
             self.assertEqual(get(f"{LEGION}/powermode"), n)
         self.assertFalse(self.set("mode", "extreme")["ok"])
 
+    def test_no_performance_on_battery(self):
+        self.assertEqual(self.s.status()["blocked"], {})
+        self.ok("fan_full", True)
+        put(f"{SYS}/class/power_supply/ACAD/online", 0)
+        self.assertEqual(list(self.s.status()["blocked"]), ["performance"])
+        self.assertEqual(self.set("mode", "performance"), {"ok": False, "error": "Performance needs the charger."})
+        self.assertEqual((get(f"{LEGION}/powermode"), self.s.hw.fan_full()["on"]), ("255", True))        # nothing else changed either
+        self.ok("mode", "quiet")
+        put(f"{SYS}/class/dmi/id/product_version", "Lenovo V14 G5 IRL")                                  # only known of the Legion
+        self.assertEqual(self.s.hw.blocked_modes(), {})
+
     def test_mode_without_the_legion_driver(self):
         shutil.rmtree(LEGION)
         self.assertEqual(self.s.hw.modes(), ["quiet", "balanced", "performance"])     # the kernel refuses custom there

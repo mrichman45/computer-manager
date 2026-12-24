@@ -127,7 +127,7 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     visible: (root.st.modes || []).indexOf(modelData.key) >= 0
-                    enabled: !root.busy
+                    enabled: !root.busy && !(root.st.blocked || {})[modelData.key]
                     checkable: true
                     checked: root.mode === modelData.key
                     text: modelData.label
@@ -144,6 +144,11 @@ PlasmoidItem {
                     }
                 }
             }
+        }
+        PlasmaComponents.Label {             // why a mode can't be chosen now
+            visible: root.running && text !== ""
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.8
+            text: Object.values(root.st.blocked || {}).join(" ")
         }
         PlasmaComponents.Label {
             visible: text !== ""
