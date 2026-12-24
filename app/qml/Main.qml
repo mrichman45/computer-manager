@@ -172,7 +172,7 @@ QQC2.ApplicationWindow {
     readonly property bool slim: width < 900 || folded
     property bool folded: false
 
-    Setup { id: setup }
+    Setup { id: setup; onJobEnded: leaving.close() }
     onClosing: function (close) {
         if (!setup.busy || setup.job.kind === "check" || leaving.sure) { setup.leave(); return }
         close.accepted = false

@@ -169,7 +169,8 @@ JOBS = {"check": {"kind": "check", "title": "Checking this computer", "running":
 TEST = {"missing": ["gpu"], "known": True, "stage": "Finished", "left": 0, "total": 0, "sample": {"cpu_temp": 91, "cpu_mhz": 4100, "gpu_temp": None, "gpu_mhz": None, "gpu_w": None},
         "history": [[50 + min(i, 41), None if i < 60 else 40 + i % 30] for i in range(120)], "words": "Stable, with warnings worth a look. 1 fix from the guide should be applied again.", "overall": "warn",
         "report": "/tmp/report.txt", "reapply": 1, "results": [{"title": "CPU", "status": "ok", "detail": "Stable, max 91°C."}, {"title": "Disk nvme0n1", "status": "warn", "detail": "2 media errors recorded. Keep backups current."}]}
-import checkup.engine
+import checkup.engine, checkup.discover
+FOUND = [{"id": i, "text": t} for i, t in checkup.discover.items(json.load(open(os.path.join(ROOT, "machines.json")))["legion-i9"]["extras"])]
 SECTIONS = checkup.engine.sections(os.path.join(ROOT, "guides", "legion-i9.md"))
 
 
@@ -197,7 +198,7 @@ class Harness(QObject):
             if q["ask"] == "guide":
                 return json.dumps({"ok": True, "path": "/home/me/.local/src/computer-manager/guides/legion-i9.md", "sections": SECTIONS, "shared": True})
             if q["ask"] == "found":
-                return json.dumps({"ok": True, "items": [{"id": "packages:krita", "text": "App: krita"}]})
+                return json.dumps({"ok": True, "items": FOUND})
             if q["ask"].startswith("plan"):
                 return json.dumps({"ok": True, "plan": {"number": 7, "title": "x", "count": len(q.get("ids", [])), "commands": ["sudo pacman -Syu --needed vlc", "systemctl --user enable --now speakers"], "edits": ["Fish greeting: added"],
                                                         "dangers": ["Updates: restart afterwards"], "after": ["Restart."], "previews": [], "password": True}})
@@ -274,6 +275,10 @@ def run(path, status, pages, prefix):
         sent = lambda: [c for c in h.commands[n:] if "status" not in c and "info" not in c]
         def click(item):
             QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, item.mapToScene(QPointF(item.property("width") / 2, item.property("height") / 2)).toPoint())
+        def all_items(item):
+            for c in item.childItems():
+                yield c
+                yield from all_items(c)
         def seen(name):
             def walk(item):                              # rows of a Repeater are only children on screen, not of the object tree
                 for c in item.childItems():
@@ -356,6 +361,21 @@ def run(path, status, pages, prefix):
         root.close(); settle(400); win.grabWindow().save(os.path.join(SHOTS, "app-closing.png"))
         if not root.property("visible") or {"ask": "quit"} in h.engine:
             warnings.append("closing while fixes are applied didn't ask first")
+        # what was found: the search narrows the list, and a tick stays while it's out of sight
+        h.job = JOBS["check"]; settle(1200)
+        page = root.findChild(QObject, "setupPage")
+        page.setProperty("foundItems", FOUND); settle(500)
+        box = seen("foundSearch"); box.setProperty("text", " Pagewright AUR "); settle(400)
+        shown = page.property("foundShown"); shown = shown.toVariant() if hasattr(shown, "toVariant") else shown
+        if shown != ["aur:pagewright"]:
+            warnings.append(f"searching showed {shown}")
+        row = [i for i in all_items(root.contentItem()) if i.property("text") == "AUR app: pagewright" and i.isVisible() and i.property("checkable")][0]
+        click(row); settle(200); win.grabWindow().save(os.path.join(SHOTS, "app-found-search.png"))
+        box.setProperty("text", "libre"); settle(300); box.setProperty("text", ""); settle(300)
+        win.grabWindow().save(os.path.join(SHOTS, "app-found.png"))
+        h.engine = []; click(seen("foundTake")); settle(300)
+        if {"ask": "forget", "ids": ["aur:pagewright"]} not in h.engine:
+            warnings.append(f"taking one out asked {h.engine}")
         # the guide opens at a section
         h.job = JOBS["check"]; settle(1200)
         QMetaObject.invokeMethod(root, "openGuide", Q_ARG("QVariant", SECTIONS[-1]["anchors"][-1])); settle(900)

@@ -118,6 +118,31 @@ class Engine(Home):
         self.assertEqual(json.loads(get(f"{self.repo}/machines.json"))["test-pc"]["name"], "Desk's \"PC\"")
         self.assertTrue(os.path.exists(f"{self.home}/.config/computer-manager/setup.json"))
 
+    def test_scan_leaves_own_programs_out(self):
+        """The AUR is a pretend one: it has yours-truly, not mousewright"""
+        code = f"""
+import io, json, sys; sys.path.insert(0, {APP!r})
+from checkup import discover as d
+from types import SimpleNamespace as N
+d.install_baseline = lambda: {{"base"}}; d.removed_by_you = lambda: set(); d.read = lambda p: ""; d.groups_configured = lambda: set(); d.login_shell = lambda: "/bin/fish"; d.which = lambda c: None
+out = {{"-Qqe": "base krita mousewright yours-truly", "-Qqm": "mousewright yours-truly", "-Qq": "base", "system": "own.service theirs.service hand.service", "user": "own.service"}}
+d._lines = lambda c: out[c[1]].split() if c[0] == "pacman" else out["user" if "--user" in c else "system"].split()
+d._owner = lambda u, user=False: {{"own.service": "mousewright", "theirs.service": "yours-truly", "hand.service": "(not from a package)"}}[u]
+asked = []
+def web(url, timeout=0):
+    asked.append(url)
+    if sys.argv[1] == "offline": raise OSError("no network")
+    return io.BytesIO(json.dumps({{"results": [{{"Name": "yours-truly"}}]}}).encode())
+d.urllib.request.urlopen = web
+print(json.dumps([sorted(f.id for f in d.scan(N(checks=[]), {{}})), asked]))
+"""
+        def scan(how):
+            return json.loads(subprocess.run([sys.executable, "-c", code, how], capture_output=True, text=True, env=self.env, check=True).stdout)
+        found, asked = scan("online")
+        self.assertEqual(found, ["aur:yours-truly", "packages:krita", "services:hand.service", "services:theirs.service"])
+        self.assertEqual(len(asked), 1); self.assertIn("arg%5B%5D=mousewright&arg%5B%5D=yours-truly", asked[0])
+        self.assertEqual(scan("offline")[0], ["packages:krita", "services:hand.service"])       # nothing guessed; found next time
+
     def test_guide_sections(self):
         self.ask("machine", id="test-pc")
         g = self.ask("guide")

@@ -14,6 +14,14 @@ Sheet {
     property bool choosing: false            // which computer this is
     property var foundItems: null
     property var drop: ({})
+    onFoundItemsChanged: foundSearch.clear()
+    readonly property var foundShown: {      // the ids that match every word of the search
+        var words = foundSearch.text.toLowerCase().split(/\s+/).filter(function (w) { return w })
+        return (foundItems || []).filter(function (i) {
+            var t = i.text.toLowerCase()
+            return words.every(function (w) { return t.indexOf(w) >= 0 })
+        }).map(function (i) { return i.id })
+    }
     readonly property var m: setup.machine
     readonly property bool known: m.id !== "unknown" && m.id !== ""
     readonly property var fixable: setup.results.filter(function (r) { return r.fix && !r.ignored })
@@ -77,14 +85,38 @@ Sheet {
         visible: !!page.foundItems
         title: "Found on this computer"
         note: "These are in the guide, so setting this computer up again after a reinstall brings them back. Tick what you don't want in it; it won't be added again. Nothing is uninstalled."
-        Repeater {
-            model: page.foundItems || []
-            delegate: QQC2.CheckBox { required property var modelData; text: modelData.text; onToggled: { var d = Object.assign({}, page.drop); d[modelData.id] = checked; page.drop = d } }
+        QQC2.TextField {
+            id: foundSearch
+            objectName: "foundSearch"
+            Layout.fillWidth: true
+            placeholderText: "Search this list"
+            Accessible.name: "Search what was found on this computer"
+            Keys.onEscapePressed: clear()
         }
         RowLayout {
+            id: foundButtons
+            Layout.fillWidth: true
+            spacing: 10
             readonly property var gone: Object.keys(page.drop).filter(function (k) { return page.drop[k] })
+            Pill { objectName: "foundTake"; strong: true; enabled: parent.gone.length > 0 && !setup.busy; text: "Take " + parent.gone.length + " out of the guide"; onClicked: { setup.act("forget", { ids: parent.gone }); page.foundItems = null } }
             Pill { text: "Close"; onClicked: page.foundItems = null }
-            Pill { strong: true; enabled: parent.gone.length > 0 && !setup.busy; text: "Take " + parent.gone.length + " out of the guide"; onClicked: { setup.act("forget", { ids: parent.gone }); page.foundItems = null } }
+            QQC2.Label {
+                Layout.fillWidth: true
+                color: app.dim
+                elide: Text.ElideRight
+                text: foundSearch.text.trim() === "" ? (page.foundItems || []).length + " in the list"
+                      : page.foundShown.length === 0 ? "Nothing with that name" : page.foundShown.length + " of " + (page.foundItems || []).length
+            }
+        }
+        Repeater {
+            model: page.foundItems || []                 // hidden rather than left out, so the search never loses a tick
+            delegate: QQC2.CheckBox {
+                required property var modelData
+                visible: page.foundShown.indexOf(modelData.id) >= 0
+                text: modelData.text
+                checked: !!page.drop[modelData.id]
+                onToggled: { var d = Object.assign({}, page.drop); d[modelData.id] = checked; page.drop = d }
+            }
         }
     }
     Card {

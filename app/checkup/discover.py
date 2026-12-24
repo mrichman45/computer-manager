@@ -8,6 +8,8 @@ are recorded only as placeholders, and nothing is read from your files.
 
 import json
 import re
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -15,6 +17,7 @@ from pathlib import Path
 from .util import HOME, USER, groups_configured, login_shell, read, repo_dir, run, which
 
 EXTRA_KEYS = ("packages", "aur", "flatpaks", "remove", "services", "user_services", "groups", "shell", "notes")
+AUR = "https://aur.archlinux.org/rpc/v5/info"
 LOCAL_EXTRAS = HOME / ".config/computer-manager/found.json"
 
 
@@ -95,6 +98,19 @@ def _owner(unit, user=False):
     return None
 
 
+def in_the_aur(names):
+    """Which of these the AUR has; None when it can't be asked. pacman can't tell an AUR package from one you built yourself,
+    and My setup must never fetch a package there that only happens to have the name of a program of yours."""
+    if not names:
+        return set()
+    query = urllib.parse.urlencode([("arg[]", n) for n in sorted(names)])
+    try:
+        with urllib.request.urlopen(f"{AUR}?{query}", timeout=15) as r:
+            return {p["Name"] for p in json.load(r)["results"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 # ---------------------------------------------------------------- the scan
 
 def scan(machine, extras, ignored=()):
@@ -113,13 +129,17 @@ def scan(machine, extras, ignored=()):
     foreign = set(_lines(["pacman", "-Qqm"]))
     installed = set(_lines(["pacman", "-Qq"]))
     added_pkgs = set()
+    aur = in_the_aur(foreign)
+    own = foreign - (aur or set())          # built from your own repos; or not known, then the next scan finds them
     if baseline:
         for p in sorted(explicit - baseline):
             if p in KNOWN_PACKAGES or MANAGED.match(p):
                 continue
+            if p in own:
+                continue
             added_pkgs.add(p)
             if p in foreign:
-                add("aur", p, f"{p} (from the AUR or built locally)")
+                add("aur", p, f"{p} (from the AUR)")
             else:
                 add("packages", p, f"{p} (installed after setup)")
         for p in sorted((baseline & removed_by_you()) - installed):
@@ -135,14 +155,14 @@ def scan(machine, extras, ignored=()):
         if unit in KNOWN_SERVICES or "@" in unit:
             continue
         owner = _owner(unit)
-        if owner and (owner in added_pkgs or owner in foreign or owner == "(not from a package)"):
+        if owner and (owner in added_pkgs or owner in foreign - own or owner == "(not from a package)"):
             add("services", unit, f"{unit} enabled (from {owner})")
 
     for unit in (l.split()[0] for l in _lines(["systemctl", "--user", "list-unit-files", "--type=service", "--state=enabled", "--no-legend"])):
         if unit in KNOWN_SERVICES or "@" in unit:
             continue
         owner = _owner(unit, user=True)
-        if owner and (owner in added_pkgs or owner in foreign or owner == "(not from a package)"):
+        if owner and (owner in added_pkgs or owner in foreign - own or owner == "(not from a package)"):
             add("user_services", unit, f"{unit} enabled for you (from {owner})")
 
     for g in sorted(groups_configured() - DEFAULT_GROUPS - {USER}):
