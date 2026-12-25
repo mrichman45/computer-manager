@@ -11,7 +11,7 @@ install:
 	install -Dm644 app/hw.py $(LIB)/hw.py
 	install -Dm644 app/limits.py $(LIB)/limits.py
 	install -Dm644 app/moves.py $(LIB)/moves.py
-	install -Dm644 -t $(LIB) app/lighting.py app/games.py app/info.py app/desk.py app/macros.py app/tuning.py app/automation.py app/power.py app/session.py app/moved.py
+	install -Dm644 -t $(LIB) app/lighting.py app/games.py app/info.py app/desk.py app/macros.py app/tuning.py app/automation.py app/power.py app/session.py app/moved.py app/calibration.py
 	install -Dm755 app/auto-close $(LIB)/auto-close
 	install -Dm755 app/computer-manager-session $(LIB)/computer-manager-session
 	install -Dm644 data/computer-manager-session.service $(DESTDIR)$(PREFIX)/lib/systemd/user/computer-manager-session.service

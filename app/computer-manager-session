@@ -6,7 +6,7 @@ sys.path.insert(0, os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-man
 sys.dont_write_bytecode = True
 import moved
 moved.home()
-import session
+import calibration, session
 from hw import Laptop
 
 SYSTEMCTL = os.environ.get("COMPUTER_MANAGER_SYSTEMCTL", "/usr/bin/systemctl")
@@ -98,12 +98,14 @@ def main():
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, end)
     take_over()
-    agent = Agent(Laptop().is_legion())
+    agent, reminder = Agent(Laptop().is_legion()), calibration.Reminder(log)
     try:
         while True:
             agent.step()
+            reminder.step()
             time.sleep(2)
     finally:
+        reminder.keep_awake(False)
         agent.stop(*list(agent.running))
 
 

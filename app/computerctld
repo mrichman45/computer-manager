@@ -11,7 +11,7 @@ Lenovo's power limits on a V14 G5 (limits.py), and on a Legion look after the po
 import grp, json, os, select, signal, socket, sys, time
 sys.path.insert(0, os.environ.get("COMPUTER_MANAGER_LIB", "/usr/lib/computer-manager"))
 from limits import BadVault, Keeper
-import automation, macros, power, tuning
+import automation, calibration, macros, power, tuning
 from hw import Laptop, LEGION_KEYS, Refused, STATE, SWITCHES, SYS, wr
 
 RUN = os.environ.get("COMPUTER_MANAGER_RUN", "/run/computer-manager")
@@ -55,6 +55,7 @@ class Service:
         self.stop = False
         self.keeper, self.limits_problem, self.limits_failed = None, "", 0
         self.tuner, self.power = tuning.Tuner(self.hw, log), power.Power(self.hw, log)
+        self.calibrator = calibration.Calibrator(self.hw, Refused, log)
         try:
             with open(VERSION_FILE) as f:
                 self.version = f.read().strip()
@@ -285,9 +286,12 @@ class Service:
                              "fn_left": self.hw.fn_left(),
                              "fan_full": dict(fan, returns_to=self.hold.get("mode") if self.hold and self.hold.get("custom") else None)},
                 "graphics": self.graphics(), "rtx": rtx, "sensors": self.hw.sensors(rtx), "battery": self.hw.battery(),
+                "calibration": self.calibrator.status(),
                 "macros": self.macros(), "vantage": os.path.exists(VANTAGE)}
 
     def set(self, key, value):
+        if self.calibrator.running() and key in ("charge_limit", "charge_level", "rapid_charge"):
+            raise Refused("the battery is being calibrated; stop that first (Power page)")
         if key == "mode":
             if value in self.hw.blocked_modes():     # before anything else changes
                 raise Refused(self.hw.blocked_modes()[value])
@@ -324,6 +328,8 @@ class Service:
             self.hw.set_msi("fn_key", "left" if value else "right")
         elif key in LEGION_KEYS:
             self.hw.set_extra(key, value)
+        elif key == "calibration":
+            self.calibrator.start() if value else self.calibrator.stop()
         elif key == "legion_power":
             self.set_power(value)
         elif key == "power_limits":
@@ -415,10 +421,10 @@ class Service:
             self.hw.allow_serial()
         except OSError as e:
             log("Fn+N can't show the serial number:", e)
-        next_hold = next_limits = next_tuning = next_power = 0
+        next_hold = next_limits = next_tuning = next_power = next_battery = 0
         while not self.stop:
             ready = select.select([srv, wake_r], [], [], power.CHECK if self.power.on() else HOLD_CHECK if self.hold else LIMITS_CHECK if self.keeper
-                                  else tuning.CHECK if self.tuner.busy() else None)[0]
+                                  else tuning.CHECK if self.tuner.busy() else calibration.CHECK if self.calibrator.busy() else None)[0]
             if srv in ready:
                 try:
                     self.talk(srv.accept()[0])
@@ -436,6 +442,12 @@ class Service:
                 except Exception as e:
                     log("power automation:", repr(e))
                 next_power = time.monotonic() + power.CHECK
+            if self.calibrator.busy() and time.monotonic() >= next_battery:
+                try:
+                    self.calibrator.step()
+                except Exception as e:                   # tried again at the next look
+                    log("battery calibration:", repr(e))
+                next_battery = time.monotonic() + calibration.CHECK
             if self.tuner.busy() and time.monotonic() >= next_tuning:
                 try:
                     self.tuner.step()

@@ -77,4 +77,54 @@ Sheet {
         SwitchLine { key: "rapid_charge"; name: "Rapid charging"; about: "Charges faster, but wears the battery more. Turning it on turns the charge limit off." }
         SwitchLine { key: "usb_charging"; name: "USB charging while off"; about: "The always-on USB port keeps charging your phone when the laptop is off or asleep." }
     }
+    Card {
+        id: cal
+        objectName: "calibration"
+        readonly property var c: app.st.calibration || null          // null without a battery
+        readonly property bool on: !!c && c.running
+        readonly property var names: ({ charge: "Charge to 100%", unplug: "Unplug the charger", drain: "Run down to 6%", plug: "Plug the charger in", recharge: "Charge to 100% again" })
+        property bool sure: false
+        visible: !!c
+        title: on ? "Battery calibration: " + c.title.charAt(0).toLowerCase() + c.title.slice(1) : "Battery calibration"
+        note: on ? c.text : "Teaches the battery's meter where full and empty are. Worth doing when the percentage jumps or the laptop turns off with charge left, at most every few months: it wears the battery a little, and it doesn't bring back lost capacity."
+        Repeater {
+            model: cal.on ? cal.c.steps : []
+            delegate: RowLayout {
+                id: line
+                required property string modelData
+                required property int index
+                readonly property int at: cal.on ? cal.c.steps.indexOf(cal.c.step) : 0
+                spacing: 12
+                Rectangle {
+                    implicitWidth: 22; implicitHeight: 22; radius: 11
+                    color: line.index === line.at ? app.accent : "transparent"
+                    border { width: 2; color: line.index < line.at ? app.good : line.index === line.at ? app.accent : app.dim }
+                    QQC2.Label { anchors.centerIn: parent; text: line.index < line.at ? "✓" : line.index + 1; font.bold: true; font.pixelSize: 12; color: line.index === line.at ? "#10131c" : parent.border.color }
+                }
+                QQC2.Label { text: cal.names[line.modelData]; color: line.index === line.at ? app.fg : app.dim; font.weight: line.index === line.at ? Font.DemiBold : Font.Normal
+                    Accessible.name: text + (line.index < line.at ? ", done" : line.index === line.at ? ", now" : "") }
+            }
+        }
+        QQC2.Label {
+            visible: cal.on
+            text: "The charge limit is off until it's done. Sleep and restarts only pause it."
+            color: app.dim; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        QQC2.Label {
+            visible: cal.sure && !cal.on
+            text: "This takes most of a day. You unplug and plug in when a notice asks for it, and can use the laptop meanwhile. Save your work often while the battery runs down. The charge limit goes off and comes back by itself."
+            color: "#ffc36b"; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        QQC2.Label {
+            visible: !cal.on && !!cal.c && !!cal.c.last
+            text: cal.c && cal.c.last ? "Last done " + new Date(cal.c.last.when * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + (cal.c.last.after ? "; capacity then " + cal.c.last.after + "% of new." : ".") : ""
+            color: app.dim; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        RowLayout {
+            Pill { objectName: "calStart"; visible: !cal.on; strong: cal.sure; enabled: app.busy === ""; text: cal.sure ? "Start now" : "Calibrate the battery"
+                onClicked: { if (cal.sure) app.change("calibration", "calibrate start"); cal.sure = !cal.sure } }
+            Pill { visible: cal.sure && !cal.on; text: "Cancel"; onClicked: cal.sure = false }
+            Pill { objectName: "calStop"; visible: cal.on; enabled: app.busy === ""; text: "Stop"; onClicked: app.change("calibration", "calibrate stop") }
+        }
+    }
 }

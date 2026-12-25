@@ -49,6 +49,7 @@
   computerctl automation [NAME VALUE]                     Legion: what each power mode does, battery saving, headsets, Steam
   computerctl leftovers | clean cache|orphans|flatpak     what updates left behind | remove it
   computerctl updated                                     you updated another way: tell the update reminders
+  computerctl calibrate [start|stop]                      laptops: calibrate the battery (most of a day; you unplug and plug in when asked)
   computerctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
   computerctl kbd-light 0..3                              MSI: the keyboard's light
   computerctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
@@ -485,6 +486,27 @@ def tune(a, as_json):
     return answer(as_json, work, words)
 
 
+def calibrate(a, as_json):
+    st = ask({"cmd": "status"})
+    c = st.get("calibration")
+    if not a and st.get("service") == "running":
+        if as_json:
+            print(json.dumps({"ok": True, "calibration": c}))
+        elif not c:
+            print("This computer has no battery.")
+        elif c["running"]:
+            print(f"Step {c['steps'].index(c['step']) + 1} of {len(c['steps'])}: {c['title']}\n{c['text']}\nStop: computerctl calibrate stop")
+        else:
+            last = c["last"]
+            print("The battery isn't being calibrated." + (time.strftime(" Last time: %Y-%m-%d.", time.localtime(last["when"])) if last else "") + "\nStart: computerctl calibrate start")
+        return 0
+    if a not in ([], ["start"], ["stop"]):
+        print(__doc__)
+        return 2
+    return answer(as_json, lambda: ask({"cmd": "set", "key": "calibration", "value": a == ["start"]}) if a else st,
+                  lambda r: "Started. Follow it with: computerctl calibrate" if a == ["start"] else "Stopped. Your charging settings are back as they were.")
+
+
 def automate(a, as_json):
     """The settings of the Legion's scripts"""
     import automation
@@ -761,6 +783,8 @@ def main(argv):
         return change("graphics", a[1], as_json)
     if a[0] == "set" and len(a) == 3 and a[1] in NAMES and a[2] in ("on", "off"):
         return change(a[1], a[2] == "on", as_json)
+    if a[0] == "calibrate":
+        return calibrate(a[1:], as_json)
     if a[0] == "charge-level" and len(a) == 2 and a[1].isdigit():
         return change("charge_level", int(a[1]), as_json)
     if a[0] == "kbd-light" and len(a) == 2 and a[1].isdigit():

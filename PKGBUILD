@@ -1,6 +1,6 @@
 # Build from this checkout:  makepkg -si
 pkgname=computer-manager
-pkgver=1.0.2
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Settings, setup and hardware tests for our CachyOS computers: power modes, fans, charging, keyboard lighting and graphics (Lenovo Legion and V14, MSI GF75), one-button setup from each computer's guide, stability tests and updates; app and Plasma widget"
 arch=(any)
@@ -15,7 +15,7 @@ optdepends=('stress-ng: stability test, processor'
             'pacman-contrib: list of waiting updates and clean-up of old packages'
             'konsole: the window updates run in'
             'fwupd: look for firmware updates'
-            'kde-cli-tools: keeps the screen on during a stability test'
+            'kde-cli-tools: keeps the screen on during a stability test, and the laptop awake while its battery is calibrated'
             'pciutils: setup, some checks'
             'v4l-utils: setup, camera check'
             'mesa-utils: setup, graphics check'

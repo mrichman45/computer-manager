@@ -23,7 +23,7 @@ def script(name):
 daemon, cli, jobs, light = script("computerctld"), script("computerctl"), script("computer-manager-job"), script("legion/keyboard-light")
 agent = script("computer-manager-session")
 OLD_SCRIPTS = os.path.join(HERE, "old")                 # the owner's shell scripts that power.py replaced
-import automation, lighting, power, session, tuning
+import automation, calibration, lighting, power, session, tuning
 SYS = f"{TMP}/sys"
 LEGION, IDEAPAD = f"{SYS}/bus/platform/devices/PNP0C09:00", f"{SYS}/bus/platform/devices/VPC2004:00"
 GPU = f"{SYS}/bus/pci/devices/0000:01:00.0"
@@ -91,6 +91,95 @@ class Base(unittest.TestCase):
 
     def ok(self, key, value):
         self.assertEqual(self.set(key, value), {"ok": True})
+
+
+class Calibration(Base):
+    def at(self, percent, charger, state=None):
+        b = f"{SYS}/class/power_supply"
+        put(f"{b}/BAT0/capacity", percent); put(f"{b}/ACAD/online", int(charger)); put(f"{b}/BAT0/status", state or ("Charging" if charger else "Discharging"))
+        self.s.calibrator.step()
+        c = self.s.status()["calibration"]
+        return c.get("step"), c.get("title")
+
+    def limit(self):
+        return self.s.hw.switch("charge_limit")["on"]
+
+    def test_the_whole_thing(self):
+        self.assertEqual(self.s.status()["calibration"], {"running": False, "steps": list(calibration.STEPS), "last": None})
+        self.ok("calibration", True)
+        self.assertFalse(self.limit()); self.assertFalse(self.set("calibration", True)["ok"])
+        self.assertIn("stop that first", self.set("charge_limit", True)["error"]); self.assertFalse(self.set("rapid_charge", True)["ok"])
+        self.assertEqual(self.at(85, False), ("charge", "Plug in the charger"))
+        self.assertEqual(self.at(98, True), ("charge", "Charging to 100%"))
+        put(f"{LEGION}/battery_conservation", 1); self.at(98, True); self.assertFalse(self.limit())       # something switched it on
+        self.assertEqual(self.at(100, True, "Full"), ("unplug", "Unplug the charger now"))
+        self.assertFalse(calibration.load(calibration.SAY)["awake"])
+        self.assertEqual(self.at(99, False), ("drain", "Running down to 6%")); self.assertTrue(calibration.load(calibration.SAY)["awake"])
+        self.s = daemon.Service()                                                                         # a restart in between
+        self.assertEqual(self.at(40, True), ("drain", "Unplug the charger again")); self.assertFalse(calibration.load(calibration.SAY)["awake"])
+        self.assertEqual(self.at(7, False)[0], "drain")
+        self.assertEqual(self.at(6, False), ("plug", "Plug in the charger now")); self.assertFalse(calibration.load(calibration.SAY)["awake"])
+        self.assertEqual(self.at(3, False)[0], "plug")
+        self.assertEqual(self.at(35, True), ("recharge", "Charging to 100% again"))                       # switched off, plugged in, started again
+        self.assertEqual(self.at(60, False), ("recharge", "Plug the charger back in"))
+        self.assertFalse(self.limit()); put(f"{SYS}/class/power_supply/BAT0/energy_full", 88)
+        self.assertEqual(self.at(100, True, "Full"), (None, None))
+        self.assertTrue(self.limit()); self.assertFalse(self.s.calibrator.busy())
+        last = self.s.status()["calibration"]["last"]; self.assertEqual((last["before"], last["after"]), (90, 88))
+        self.assertIn("88% of its capacity when new (it said 90% before)", calibration.load(calibration.SAY)["text"])
+        self.ok("charge_limit", False)
+
+    def test_stop_puts_the_limit_back_only_if_it_was_on(self):
+        self.ok("calibration", True); self.ok("calibration", False)
+        self.assertTrue(self.limit()); self.assertFalse(os.path.exists(calibration.SAY))
+        self.ok("charge_limit", False); self.ok("calibration", True); self.ok("calibration", False)
+        self.assertFalse(self.limit()); self.assertFalse(self.set("calibration", False)["ok"])
+
+    def test_a_limit_that_wont_go_back_is_tried_again(self):
+        self.ok("calibration", True)
+        real = hw.wr
+        def stuck(path, value):
+            raise OSError(16, "Device or resource busy")
+        hw.wr = stuck; self.ok("calibration", False); hw.wr = real
+        self.assertFalse(self.limit()); self.assertTrue(self.s.calibrator.busy())
+        self.s = daemon.Service(); self.s.calibrator.step()
+        self.assertTrue(self.limit()); self.assertFalse(self.s.calibrator.busy())
+
+    def test_full_without_saying_so(self):
+        self.ok("calibration", True)
+        self.assertEqual(self.at(95, True, "Not charging")[0], "charge")
+        self.s.calibrator.still -= calibration.STUCK
+        self.assertEqual(self.at(95, True, "Not charging")[0], "unplug")
+
+    def test_gives_up_after_three_days(self):
+        self.ok("calibration", True); self.s.calibrator.s["started"] -= calibration.PATIENCE
+        self.assertEqual(self.at(50, False), (None, None)); self.assertTrue(self.limit())
+        self.assertIn("three days", calibration.load(calibration.SAY)["text"])
+
+    def test_no_battery_no_calibration(self):
+        shutil.rmtree(f"{SYS}/class/power_supply/BAT0")
+        put(f"{SYS}/class/power_supply/hidpp_battery_0/type", "Battery"); put(f"{SYS}/class/power_supply/hidpp_battery_0/capacity", 80)      # a mouse
+        self.assertIsNone(self.s.status()["calibration"])
+        self.assertEqual(self.set("calibration", True), {"ok": False, "error": "this computer has no battery"}); self.assertTrue(self.limit())
+
+    def test_notices(self):
+        """Each step once, and awake only while it runs down"""
+        b = f"{TMP}/bin"; shutil.rmtree(b, ignore_errors=True)
+        for n, text in {"gdbus": f'printf "%s|" "$@" >> {TMP}/notes; echo >> {TMP}/notes; echo "(uint32 7,)"', "kde-inhibit": f'echo awake >> {TMP}/awake; shift; exec "$@"'}.items():
+            put(f"{b}/{n}", "#!/bin/sh\n" + text); os.chmod(f"{b}/{n}", 0o755)
+        for f in ("notes", "awake"):
+            if os.path.exists(f"{TMP}/{f}"): os.unlink(f"{TMP}/{f}")
+        path, os.environ["PATH"] = os.environ["PATH"], f"{b}:{os.environ['PATH']}"
+        try:
+            r = calibration.Reminder(lambda *a: None); r.step(); self.assertFalse(os.path.exists(f"{TMP}/notes"))
+            self.ok("calibration", True); self.at(100, True, "Full"); r.step(); r.step()
+            self.at(98, False); r.step(); self.at(97, False); r.step(); self.assertIsNotNone(r.awake)
+            self.at(6, False); r.step(); self.assertIsNone(r.awake)
+        finally:
+            os.environ["PATH"] = path
+        notes = get(f"{TMP}/notes").splitlines()
+        self.assertEqual([[t for t in ("Unplug the charger now", "Running down", "Plug in the charger now") if t in n] for n in notes], [["Unplug the charger now"], ["Running down"], ["Plug in the charger now"]])
+        self.assertIn("|7|battery|", notes[1]); self.assertIn("<byte 2>", notes[2]); self.assertEqual(get(f"{TMP}/awake"), "awake")
 
 
 class Settings(Base):

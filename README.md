@@ -148,7 +148,7 @@ My setup, Stability test, Guide, System update, Diagnostics, Automation and Devi
 | Page | What it has |
 |---|---|
 | Performance | processor speed and load, memory, drives; **Auto close** closes the apps you tick when a Steam game starts (in your session) |
-| Power | charge in Wh, wear, charge cycles, time left |
+| Power | charge in Wh, wear, charge cycles, time left; battery calibration (laptops only) |
 | Display | refresh rate and adaptive refresh rate, through KDE's `kscreen-doctor` |
 | Lighting | a picture of the keyboard: click keys to give them their own color |
 | Macro keys | Legion: recorded key presses on the number pad's 0 to 9 |
@@ -184,6 +184,16 @@ as they are. To see whether the keyboard answers: `/usr/lib/computer-manager/leg
 set to `launcher` opens Computer Manager.
 
 The commands and the table of lights come from OpenRGB (GPL-2.0-or-later) and were checked against LenovoLegionToolkit.
+
+## Battery calibration
+
+On a computer with a built-in battery, the **Power** page can calibrate it: charge to 100%, run down to 6%, charge to 100% again. That teaches
+the battery's meter where full and empty are, for when the percentage jumps or the laptop turns off with charge left. It doesn't bring back lost
+capacity and wears the battery a little, so every few months at most.
+
+It takes most of a day, and you can use the laptop meanwhile. The drivers can't empty the battery by themselves, so notices tell you when to unplug
+and plug in. The charge limit goes off meanwhile and comes back at the end, when you stop it, or after three days. Sleep, a restart or an empty
+battery only pause it. In a terminal: `computerctl calibrate [start|stop]`.
 
 ## The old Lenovo Vantage
 

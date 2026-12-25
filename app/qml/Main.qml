@@ -155,7 +155,7 @@ QQC2.ApplicationWindow {
         { key: "home", label: "Home", icon: "go-home-symbolic", show: true, find: "" },
         { key: "performance", label: "Performance", icon: "speedometer", show: true, find: "power mode quiet balanced custom turbo fans full speed cooler boost graphics hybrid discrete rtx overdrive auto close cpu memory power limits" },
         { key: "tuning", label: "Tuning", icon: "configure", show: isLegion && !!st.driver && st.driver.legion === true, find: "overclock fan curve power limit watts pl1 pl2 tau temperature limit gpu clocks core memory tgp dynamic boost" },
-        { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: hasBattery || sw("charge_limit").available || sw("usb_charging").available, find: "battery health cycles charge limit conservation rapid charging usb charging temperature" },
+        { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: hasBattery || sw("charge_limit").available || sw("usb_charging").available, find: "battery calibration calibrate health cycles charge limit conservation rapid charging usb charging temperature" },
         { key: "display", label: "Display", icon: "computer-laptop-symbolic", show: true, find: "screen refresh rate hz adaptive vrr g-sync overdrive" },
         { key: "sound", label: "Sound and camera", icon: "audio-volume-high-symbolic", show: sw("camera").available || sw("rtx_audio").available || sw("speaker_tuning").available, find: "webcam hdmi speaker tuning" },
         { key: "input", label: "Input", icon: "input-keyboard-symbolic", show: true, find: "fn lock windows key touchpad keyboard filter double letters lenovo keys caps lock num lock" },

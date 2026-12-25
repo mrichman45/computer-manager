@@ -125,7 +125,9 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
 del V14["light"], V14["macros"]
-BATTERY = dict(STATUS, blocked={"performance": "Performance needs the charger."}, battery={"percent": 73, "state": "Discharging", "charger": False, "watts": 14, "health": 89})
+CAL = {"running": False, "steps": ["charge", "unplug", "drain", "plug", "recharge"], "last": {"when": 1798000000, "before": 90, "after": 89}}
+STATUS["calibration"] = CAL
+BATTERY = dict(STATUS, calibration=dict(CAL, running=True, step="drain", title="Running down to 6%", text="At 73%. Use the laptop as usual, and save your work now and then. You'll get a notice when it's time to plug it in.", started=1798000000), blocked={"performance": "Performance needs the charger."}, battery={"percent": 73, "state": "Discharging", "charger": False, "watts": 14, "health": 89})
 V14["switches"]["auto_close"] = {"available": True, "on": False}
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
@@ -150,7 +152,7 @@ TUNING = {"ok": True, "available": True, "custom": True, "rtx_awake": False, "cp
               ("cpu_temp", 75, 100, "°C", 100, ""), ("gpu_base", 60, 150, "W", None, ""), ("gpu_boost", 0, 25, "W", None, ""), ("gpu_temp", 70, 87, "°C", None, ""))},
           "curve": {"available": True, "now": [1, 1, 2, 3, 4, 6, 7, 8, 10, 10], "normal": list(range(1, 11)), "low": [1, 1, 1, 1, 1, 1, 1, 3, 6, 8], "rpm": [1600, 2000, 2400, 2800, 3200, 3600, 4000, 4400, 4900, 5400], "problem": ""},
           "clocks": {"high": {"core": 300, "mem": 1500}}}
-DESKTOP = dict(V14, laptop={"name": "Gigabyte A520I AC", "type": "Default string", "bios": "F16", "legion": False}, driver={"legion": False, "ideapad": False}, mode=None, modes=[],
+DESKTOP = dict(V14, calibration=None, laptop={"name": "Gigabyte A520I AC", "type": "Default string", "bios": "F16", "legion": False}, driver={"legion": False, "ideapad": False}, mode=None, modes=[],
                battery={"percent": None, "state": None, "charger": None, "watts": None, "health": None}, battery_details=None, sensors={"cpu_temp": 44, "gpu_temp": None, "fans": []},
                switches=dict(off, power_limits={"available": False, "on": None}, auto_close={"available": True, "on": False}))
 DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now computer-manager.service"}
@@ -170,7 +172,7 @@ TEST = {"missing": ["gpu"], "known": True, "stage": "Finished", "left": 0, "tota
         "history": [[50 + min(i, 41), None if i < 60 else 40 + i % 30] for i in range(120)], "words": "Stable, with warnings worth a look. 1 fix from the guide should be applied again.", "overall": "warn",
         "report": "/tmp/report.txt", "reapply": 1, "results": [{"title": "CPU", "status": "ok", "detail": "Stable, max 91°C."}, {"title": "Disk nvme0n1", "status": "warn", "detail": "2 media errors recorded. Keep backups current."}]}
 import checkup.engine, checkup.discover
-FOUND = [{"id": i, "text": t} for i, t in checkup.discover.items(json.load(open(os.path.join(ROOT, "machines.json")))["legion-i9"]["extras"])]
+FOUND = [{"id": "aur:pagewright", "text": "AUR app: pagewright"}] + [{"id": i, "text": t} for i, t in checkup.discover.items(json.load(open(os.path.join(ROOT, "machines.json")))["legion-i9"]["extras"])]
 SECTIONS = checkup.engine.sections(os.path.join(ROOT, "guides", "legion-i9.md"))
 
 
@@ -382,6 +384,16 @@ def run(path, status, pages, prefix):
         win.grabWindow().save(os.path.join(SHOTS, "app-guide-jump.png"))
         if seen("guideText").property("contentY") < 1000:
             warnings.append("the guide didn't jump to the section")
+        # calibrating: explained first, started by the second press
+        root.setProperty("height", 1300); root.setProperty("page", "power"); settle(600); n = len(h.commands)
+        click(seen("calStart")); settle(300); win.grabWindow().save(os.path.join(SHOTS, "app-calibrate.png"))
+        if any("calibrate" in c for c in h.commands[n:]):
+            warnings.append("one press already started the calibration")
+        click(seen("calStart")); settle(400)
+        if "computerctl calibrate start --json" not in h.commands[n:]:
+            warnings.append(f"calibrating ran {h.commands[n:]}")
+        h.status = BATTERY; root.refresh() if hasattr(root, "refresh") else None; settle(2600); win.grabWindow().save(os.path.join(SHOTS, "app-calibrating.png"))
+        root.setProperty("height", 900); settle(300)
         # search
         box = seen("search"); box.setProperty("text", "refresh rate"); QMetaObject.invokeMethod(box, "accepted"); settle(200)
         if root.property("page") != "display":
@@ -396,7 +408,7 @@ def run(path, status, pages, prefix):
 
 ALL = ["home", "performance", "tuning", "power", "display", "sound", "input", "light", "macro", "setup", "test", "guide", "updates", "diagnostics", "automation", "details"]
 PAGES = {"app": ALL, "app-busy": ["home", "performance"], "app-v14": ["home", "performance", "power", "input"], "app-v14-problem": ["performance"],
-         "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"], "app-battery": ["performance"], "app-desktop": ["home", "performance", "input", "display"], "app-down": ["setup", "home"]}
+         "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"], "app-battery": ["performance", "power"], "app-desktop": ["home", "performance", "input", "display"], "app-down": ["setup", "home"]}
 READS = ("engine", "status", "info", "screen", "updates", "leftovers", "autoclose", "tuning --json", "automation --json", "self --json")       # commands that only look
 
 
