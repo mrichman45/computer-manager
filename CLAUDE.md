@@ -77,6 +77,8 @@ below were written before that: the app, paths, units and commands in them have 
   `org.laptopcontrol.widget`, so it stays in the panel. `tests/old/` keeps the old names: SYS_CODE is a hash of the scripts as they were on the Legion.
 - 1.0.2: a search in "Found on this computer" (rows are hidden, not removed, so ticks stay). The scan asks the AUR which foreign packages it has:
   the owner's own programs (mousewright, scanwright, ...) were recorded as AUR apps, which would fail after a reinstall or fetch a stranger's package.
+- 1.0.3: `gpu-app --steam` rewrites the Exec line of shortcuts Steam makes (`steam steam://rungameid/N`), which skipped steam-gpu. legion-session's
+  menu_watch runs it when the desktop or `~/.local/share/applications` changes. It must not write when there's nothing to do: a write there triggers it again.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

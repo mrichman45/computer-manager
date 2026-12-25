@@ -130,7 +130,8 @@ These only work on a Legion; other laptops never show or run them.
 | Session automation | `legion/legion-session`, in your own session: headsets, Steam's GPU, update reminder |
 
 `gpu-run`, `game-gpu`, `steam-gpu` and `gpu-app` are links in `~/.local/bin`, so menu entries, Steam and Heroic find them
-where they always were.
+where they always were. Shortcuts that Steam makes for single games, on the desktop or in the app menu, are changed within about 10 seconds
+to start through `steam-gpu`: as Steam writes them they skip the RTX and MangoHud. `gpu-app --remove "GAME"` puts one back.
 
 **Your own values** for these scripts go in files that updates don't touch, with the names from the top of each script:
 `/etc/computer-manager/automation.conf` and

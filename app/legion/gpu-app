@@ -1,6 +1,7 @@
 #!/bin/sh
 # gpu-app NAME          make the menu entry NAME(.desktop) start through game-gpu
 # gpu-app --auto        do that for every game and emulator menu entry (run by legion-session when the app menu changes)
+# gpu-app --steam       make the shortcuts Steam creates for single games start through steam-gpu (--auto does it too)
 # gpu-app --find WORD   show menu entries whose file name contains WORD
 # gpu-app --list        show entries set up this way
 # gpu-app --remove NAME undo it, and keep --auto from setting it up again
@@ -12,18 +13,52 @@ wrap() {  # $1 = the app's own menu entry, $2 = name
   sed -E -e "s|^Exec=|Exec=$HOME/.local/bin/game-gpu |" -e '/^TryExec=/d' -e 's|^DBusActivatable=.*|DBusActivatable=false|' "$1" > "$dir/$2.desktop"
   printf 'X-GPU-App=%s\n' "$1" >> "$dir/$2.desktop"
 }
-mkdir -p "$dir"
+plain_steam='^Exec=(/usr/bin/)?steam ("?steam://rungameid/)'
+rewrite() {  # $1 = file, $2 = sed rule. Written in place: a desktop icon keeps its spot and its permissions
+  text=$(sed -E "$2" "$1") && [ -n "$text" ] && printf '%s\n' "$text" > "$1"
+}
+shortcuts() {  # the app menu's own entries and the desktop's
+  desk=$(xdg-user-dir DESKTOP 2>/dev/null); [ -d "$desk" ] || desk="$HOME/Desktop"
+  for t in "$dir"/*.desktop "$desk"/*.desktop; do [ -f "$t" ] && [ -w "$t" ] && printf '%s\n' "$t"; done
+}
+# Steam's "Create desktop shortcut" writes Exec=steam steam://rungameid/N. When Steam isn't open yet, that starts it
+# without the RTX and MangoHud, for every game until Steam is closed.
+steam_shortcuts() {
+  [ -x "$HOME/.local/bin/steam-gpu" ] || return 0
+  shortcuts > "$list"
+  while IFS= read -r t; do
+    grep -qE "$plain_steam" "$t" || continue
+    grep -qxF "$(basename "$t" .desktop)" "$skip" 2>/dev/null && continue
+    rewrite "$t" "s|$plain_steam|Exec=$HOME/.local/bin/steam-gpu \\2|" || continue
+    name=$(sed -n 's/^Name=//p' "$t" | head -1)
+    case "$new," in *" $name,"*) ;; *) new="$new $name," ;; esac
+    case "$t" in "$dir"/*) menu=yes ;; esac
+  done < "$list"
+}
+tell() { [ -n "$new" ] && notify-send -a "GPU apps" -i applications-games "Games use the RTX on the charger" "Set up:${new%,}"; }
+new=""; menu=no
+list=$(mktemp) || exit 1; trap 'rm -f "$list"' EXIT
+mkdir -p "$dir" "$HOME/.config"
 case "$1" in
+  --steam)
+    steam_shortcuts; [ "$menu" = yes ] && refresh
+    tell; exit 0 ;;
   --find)
     for d in $dirs; do ls "$d" 2>/dev/null | grep -i "$2"; done | sort -u; exit 0 ;;
   --list)
     grep -l '^X-GPU-App=' "$dir"/*.desktop 2>/dev/null | xargs -r -n1 basename | sed 's/\.desktop$//'; exit 0 ;;
   --remove)
-    n=${2%.desktop}; rm -f "$dir/$n.desktop"
+    n=${2%.desktop}; mine=no
+    shortcuts > "$list"
+    while IFS= read -r t; do                         # a shortcut Steam made: put its own line back, don't delete it
+      [ "$(basename "$t" .desktop)" = "$n" ] && grep -q 'steam://rungameid/' "$t" || continue
+      rewrite "$t" "s|^Exec=$HOME/.local/bin/steam-gpu |Exec=steam |"; mine=yes
+    done < "$list"
+    [ "$mine" = yes ] || rm -f "$dir/$n.desktop"
     grep -qx "$n" "$skip" 2>/dev/null || echo "$n" >> "$skip"
     refresh; echo "Removed $n; --auto will leave it alone."; exit 0 ;;
   --auto)
-    new=""; seen=""
+    seen=""
     for d in $dirs; do
       for f in "$d"/*.desktop; do
         [ -f "$f" ] || continue
@@ -47,11 +82,11 @@ case "$1" in
       s=$(sed -n 's/^X-GPU-App=//p' "$t" 2>/dev/null | head -1)
       [ -n "$s" ] && [ ! -e "$s" ] && rm -f "$t"
     done
-    refresh
-    [ -n "$new" ] && notify-send -a "GPU apps" -i applications-games "Games use the RTX on the charger" "Set up:${new%,}"
+    steam_shortcuts
+    refresh; tell
     exit 0 ;;
   ""|-*)
-    sed -n '2,6s/^# //p' "$0"; exit 1 ;;
+    sed -n '2,7s/^# //p' "$0"; exit 1 ;;
 esac
 name=${1%.desktop}; src=""
 for d in $dirs; do [ -f "$d/$name.desktop" ] && { src="$d/$name.desktop"; break; }; done

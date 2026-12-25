@@ -12,7 +12,7 @@
 #   5. Steam on the right GPU: when the charger is plugged in or out, restarts Steam (minimized)
 #      on the other GPU once no game is running (was the steam-power-watch service)
 #   6. app menu: when a game or emulator is installed, updated or removed, runs gpu-app --auto
-#      so it starts on the right GPU (was gpu-app-auto.path)
+#      so it starts on the right GPU (was gpu-app-auto.path); the same for the shortcuts Steam makes for single games
 grep -qi legion "${COMPUTER_MANAGER_DMI:-/sys/class/dmi/id/product_version}" 2>/dev/null || { echo "legion-session: this only works on a Legion" >&2; exit 1; }
 PCI="pci-0000_00_1f.3"
 SPEAKERS="alsa_output.$PCI.analog-stereo"
@@ -375,11 +375,14 @@ steam_watch() {  # a running game is never interrupted: Steam switches when you 
 # ---------- 6. app menu: games on the right GPU (was gpu-app-auto) ----------
 menu_watch() {
   local dirs=(/usr/share/applications /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications")
-  local last now
+  local last now own=("$HOME/.local/share/applications" "$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")") own_last own_now
   [[ -x $HOME/.local/bin/gpu-app ]] || return 0
   sleep 3; "$HOME/.local/bin/gpu-app" --auto >/dev/null 2>&1      # once at login
   last=$(stat -c %Y "${dirs[@]}" 2>/dev/null)
+  own_last=$(stat -c %Y "${own[@]}" 2>/dev/null)
   while sleep 10; do
+    own_now=$(stat -c %Y "${own[@]}" 2>/dev/null)    # where Steam puts its shortcuts; --steam only writes when it finds one
+    [[ $own_now == "$own_last" ]] || { own_last=$own_now; "$HOME/.local/bin/gpu-app" --steam >/dev/null 2>&1; }
     now=$(stat -c %Y "${dirs[@]}" 2>/dev/null)
     [[ $now == "$last" ]] && continue
     sleep 3                                          # let the install finish writing its menu entries
