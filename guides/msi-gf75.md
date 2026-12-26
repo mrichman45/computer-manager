@@ -93,6 +93,48 @@ Computer Manager still tests the ones it can and says what to do.
 | OnlyOffice (for documents that must look exactly like Word) | Word processor | optional (unticked) |
 | KNotes sticky notes in their own window | Sticky notes | optional (unticked) |
 | Keyboard filter: no more double letters from worn switches, on any keyboard you connect | Keyboards that type letters twice | automatic |
+| HyprKWin (Hyprland-style tiling on KDE) | Optional: HyprKWin tiling | optional (unticked) |
+
+<a id="hyprkwin"></a>
+## Optional: HyprKWin tiling
+
+[HyprKWin](https://github.com/mrichman45/hyprkwin) brings Hyprland's tiling, keys and animations to KDE Plasma. Windows arrange
+themselves side by side, and the panel, launcher and System Settings stay KDE's. It installs only into your home folder.
+
+**Install it:** on **My setup**, tick **HyprKWin (Hyprland-style tiling on KDE)** and apply. Or in a terminal:
+
+```fish
+git clone https://github.com/mrichman45/hyprkwin ~/hyprkwin-src
+cd ~/hyprkwin-src; and ./install.sh --off
+```
+
+Either way Hyprland mode starts **off**, so nothing changes yet.
+
+**Turn it on:** open **HyprKWin** from the app menu, or run `hyprkwin on`. Then log out and back in right away, before changing
+anything else, or KDE can put its old shortcuts back.
+It saves every KDE setting it changes, and `hyprkwin off` puts them back. Log out and in after that too.
+
+| Keys | What they do |
+|---|---|
+| Super + arrows | Go to the window in that direction |
+| Super + Shift + arrows | Move the window |
+| Super + 1 to 9, 0 | Go to workspace 1 to 10; with Shift, send the window there |
+| Super + Q | Terminal |
+| Super + R | Launcher |
+| Super + C | Close the window |
+| Super + V | Float or tile the window |
+| Super + F | Fullscreen |
+| Super + S | Scratchpad; with Shift, send the window there |
+| Super + T | Tiling on or off for this desktop |
+| Super + Shift + G | Every key, searchable |
+
+- **Games:** desktop 2 is the gaming desktop. It stays normal KDE without tiling, also after a restart. Pick another with
+  `hyprkwin gaming-desktop 3`, or `none` to tile them all.
+- **Game GPU switcher:** Meta+Alt+G keeps working; HyprKWin always leaves that key alone. To protect other keys of your own, list them
+  one per line in `~/.config/hyprkwin/keep.conf`.
+- **A key stopped working:** `hyprkwin refresh` sets the keys again, and `hyprkwin check` lists the ones that clash.
+- **Update:** `cd ~/hyprkwin-src; and git pull; and ./install.sh`, then log out and back in.
+- **Remove:** `hyprkwin uninstall`. KDE's settings go back to how they were.
 
 ## Optional: the Nyarch look
 
@@ -251,7 +293,7 @@ MangoHud draws a small overlay in the game with frame rate, CPU and GPU temperat
 
 1. Install it: `sudo pacman -S mangohud lib32-mangohud`
 2. In Steam, right-click the game → **Properties** → **Launch Options**, and enter: `mangohud %command%`
-3. Show or hide the overlay with **Right Shift + F12**. This key works the same whether game mode is on or off. It's listed in the MangoHud entry of [HyprKWin's keybinding glossary](https://github.com/mrichman45/hyprkwin), the single glossary for this project's keys.
+3. Show or hide the overlay with **Right Shift + F12**. This key works the same whether game mode is on or off. It's listed in the MangoHud entry of [HyprKWin's keybinding glossary](#hyprkwin) (Super + Shift + G), the single glossary for this project's keys.
 
 The overlay doesn't change the game's frame cap, so it's safe to leave on while you test.
 

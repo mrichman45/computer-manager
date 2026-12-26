@@ -1,6 +1,7 @@
 # title: HyprKWin (Hyprland-style tiling on KDE)
 # section: Optional: HyprKWin tiling
 # default: off
+# after: Hyprland mode is still off. Open HyprKWin from the app menu to turn it on, then log out and back in once.
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
 check() {
