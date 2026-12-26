@@ -191,8 +191,9 @@ On a computer with a built-in battery, the **Power** page can calibrate it: char
 the battery's meter where full and empty are, for when the percentage jumps or the laptop turns off with charge left. It doesn't bring back lost
 capacity and wears the battery a little, so every few months at most.
 
-It takes most of a day, and you can use the laptop meanwhile. The drivers can't empty the battery by themselves, so notices tell you when to unplug
-and plug in. The charge limit goes off meanwhile and comes back at the end, when you stop it, or after three days. Sleep, a restart or an empty
+It takes about 6 to 8 hours, and you can use the laptop meanwhile. The drivers can't empty the battery while it's plugged in, so notices tell you when to
+unplug and plug in. Once it's unplugged it **runs down by itself** in about 3½ hours: the program keeps the processor busy, lets your own work go first and eases
+off when the laptop gets hot. That can be switched off (`computerctl calibrate auto off`). The charge limit goes off meanwhile and comes back at the end, when you stop it, or after three days. Sleep, a restart or an empty
 battery only pause it. In a terminal: `computerctl calibrate [start|stop]`.
 
 ## The old Lenovo Vantage

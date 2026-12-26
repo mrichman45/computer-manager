@@ -1,6 +1,6 @@
 # Build from this checkout:  makepkg -si
 pkgname=computer-manager
-pkgver=1.1.0
+pkgver=1.1.1
 pkgrel=1
 pkgdesc="Settings, setup and hardware tests for our CachyOS computers: power modes, fans, charging, keyboard lighting and graphics (Lenovo Legion and V14, MSI GF75), one-button setup from each computer's guide, stability tests and updates; app and Plasma widget"
 arch=(any)

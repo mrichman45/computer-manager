@@ -330,6 +330,8 @@ class Service:
             self.hw.set_extra(key, value)
         elif key == "calibration":
             self.calibrator.start() if value else self.calibrator.stop()
+        elif key == "calibration_auto":
+            self.calibrator.set_auto(value)
         elif key == "legion_power":
             self.set_power(value)
         elif key == "power_limits":
@@ -456,6 +458,7 @@ class Service:
                 next_tuning = time.monotonic() + tuning.CHECK
         if self.keeper:
             self.keeper.off()
+        self.calibrator.load.set(0)
         self.tuner.stop()
         if self.hold:                                # never leave the fans roaring with nobody in charge
             self.fans_off()

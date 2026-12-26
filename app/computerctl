@@ -49,7 +49,8 @@
   computerctl automation [NAME VALUE]                     Legion: what each power mode does, battery saving, headsets, Steam
   computerctl leftovers | clean cache|orphans|flatpak     what updates left behind | remove it
   computerctl updated                                     you updated another way: tell the update reminders
-  computerctl calibrate [start|stop]                      laptops: calibrate the battery (most of a day; you unplug and plug in when asked)
+  computerctl calibrate [start|stop]                      laptops: calibrate the battery (you unplug and plug in when asked)
+  computerctl calibrate auto on|off                       run the battery down by itself once it's unplugged (normally on)
   computerctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
   computerctl kbd-light 0..3                              MSI: the keyboard's light
   computerctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
@@ -500,6 +501,9 @@ def calibrate(a, as_json):
             last = c["last"]
             print("The battery isn't being calibrated." + (time.strftime(" Last time: %Y-%m-%d.", time.localtime(last["when"])) if last else "") + "\nStart: computerctl calibrate start")
         return 0
+    if a in (["auto", "on"], ["auto", "off"]):
+        return answer(as_json, lambda: ask({"cmd": "set", "key": "calibration_auto", "value": a[1] == "on"}),
+                      lambda r: "The battery runs down by itself once it's unplugged." if a[1] == "on" else "You run the battery down yourself, by using the laptop.")
     if a not in ([], ["start"], ["stop"]):
         print(__doc__)
         return 2

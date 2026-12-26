@@ -82,6 +82,8 @@ below were written before that: the app, paths, units and commands in them have 
   every 10 s, keeps the step in `/var/lib/computer-manager/battery-calibration.json` (sleep and restarts only pause it), takes the charge limit off and always puts it
   back (`put_back`; after three days by itself). `Reminder` in the session service shows the notices from `/run/computer-manager/battery-calibration` and holds off automatic
   sleep; the lid still works. 6% because KDE hibernates or shuts down at 5%.
+  1.1.1: runs the battery down by itself (`Load`: SCHED_IDLE processes, one or two more or less every 10 s, aiming at capacity / 3.5 h, none added from 72 °C,
+  fewer from 80 °C). Only while draining and unplugged; `auto` in the state file, on unless switched off.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

@@ -112,13 +112,30 @@ Sheet {
         }
         QQC2.Label {
             visible: cal.sure && !cal.on
-            text: "This takes most of a day. You unplug and plug in when a notice asks for it, and can use the laptop meanwhile. Save your work often while the battery runs down. The charge limit goes off and comes back by itself."
+            text: (cal.c && cal.c.auto ? "This takes about 6 to 8 hours" : "This takes most of a day") + ". You unplug and plug in when a notice asks for it, and can use the laptop meanwhile. Save your work often while the battery runs down. The charge limit goes off and comes back by itself."
             color: "#ffc36b"; wrapMode: Text.Wrap; Layout.fillWidth: true
         }
         QQC2.Label {
             visible: !cal.on && !!cal.c && !!cal.c.last
             text: cal.c && cal.c.last ? "Last done " + new Date(cal.c.last.when * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + (cal.c.last.after ? "; capacity then " + cal.c.last.after + "% of new." : ".") : ""
             color: app.dim; wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
+        Line {
+            visible: cal.on || cal.sure
+            name: "Run the battery down by itself"
+            about: "Once it's unplugged, keeps the processor busy enough to empty a full battery in about 3½ hours. Your own work goes first, and it eases off when the laptop gets hot. Off: just use the laptop."
+            Toggle {
+                objectName: "calAuto"
+                checked: !!cal.c && cal.c.auto === true
+                enabled: app.busy === ""
+                Accessible.name: "Run the battery down by itself"
+                onToggled: app.change("calibration_auto", "calibrate auto " + (checked ? "on" : "off"))
+                id: calAuto
+                Connections {
+                    target: app
+                    function onTickChanged() { calAuto.checked = !!cal.c && cal.c.auto === true }
+                }
+            }
         }
         RowLayout {
             Pill { objectName: "calStart"; visible: !cal.on; strong: cal.sure; enabled: app.busy === ""; text: cal.sure ? "Start now" : "Calibrate the battery"

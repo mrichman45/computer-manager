@@ -125,9 +125,9 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
 del V14["light"], V14["macros"]
-CAL = {"running": False, "steps": ["charge", "unplug", "drain", "plug", "recharge"], "last": {"when": 1798000000, "before": 90, "after": 89}}
+CAL = {"running": False, "auto": True, "steps": ["charge", "unplug", "drain", "plug", "recharge"], "last": {"when": 1798000000, "before": 90, "after": 89}}
 STATUS["calibration"] = CAL
-BATTERY = dict(STATUS, calibration=dict(CAL, running=True, step="drain", title="Running down to 6%", text="At 73%. Use the laptop as usual, and save your work now and then. You'll get a notice when it's time to plug it in.", started=1798000000), blocked={"performance": "Performance needs the charger."}, battery={"percent": 73, "state": "Discharging", "charger": False, "watts": 14, "health": 89})
+BATTERY = dict(STATUS, calibration=dict(CAL, running=True, step="drain", title="Running down to 6%", text="At 73%, about 2 h 35 min to go. This happens by itself, so the fans may be louder; you can use the laptop meanwhile. Keep the lid open, and save your work now and then. You'll get a notice when it's time to plug it in.", started=1798000000), blocked={"performance": "Performance needs the charger."}, battery={"percent": 73, "state": "Discharging", "charger": False, "watts": 14, "health": 89})
 V14["switches"]["auto_close"] = {"available": True, "on": False}
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
@@ -389,6 +389,9 @@ def run(path, status, pages, prefix):
         click(seen("calStart")); settle(300); win.grabWindow().save(os.path.join(SHOTS, "app-calibrate.png"))
         if any("calibrate" in c for c in h.commands[n:]):
             warnings.append("one press already started the calibration")
+        click(seen("calAuto")); settle(300)
+        if "computerctl calibrate auto off --json" not in h.commands[n:]:
+            warnings.append(f"the run-down switch ran {h.commands[n:]}")
         click(seen("calStart")); settle(400)
         if "computerctl calibrate start --json" not in h.commands[n:]:
             warnings.append(f"calibrating ran {h.commands[n:]}")

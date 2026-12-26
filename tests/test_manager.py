@@ -104,8 +104,51 @@ class Calibration(Base):
     def limit(self):
         return self.s.hw.switch("charge_limit")["on"]
 
+    def tearDown(self):
+        self.s.calibrator.load.set(0)
+        super().tearDown()
+
+    def test_runs_down_by_itself(self):
+        b = f"{SYS}/class/power_supply/BAT0"
+        for n, v in dict(energy_now=90e6, energy_full=90e6, energy_full_design=100e6, power_now=12e6).items(): put(f"{b}/{n}", int(v))
+        load = self.s.calibrator.load; load.cores = 12
+        n = lambda: len(load.running)
+        temp = lambda c: put(f"{SYS}/class/hwmon/hwmon5/temp1_input", c * 1000)
+        self.ok("calibration", True); self.at(100, True, "Full"); self.assertEqual(n(), 0)              # never on the charger
+        self.at(99, False); self.assertEqual(n(), 2); self.at(98, False); self.assertEqual(n(), 4)       # far from the 28.6 W it aims for
+        put(f"{b}/power_now", 20000000); self.at(97, False); self.assertEqual(n(), 5)
+        put(f"{b}/power_now", 28000000); self.at(96, False); self.assertEqual(n(), 5)
+        put(f"{b}/power_now", 45000000); self.at(95, False); self.assertEqual(n(), 4)                    # you're using it yourself
+        put(f"{b}/power_now", 20000000); temp(74); self.at(94, False); self.assertEqual(n(), 4)
+        temp(85); self.at(93, False); self.assertEqual(n(), 3); temp(50)
+        self.assertIn("to go", self.s.status()["calibration"]["text"])
+        self.at(92, True); self.assertEqual(n(), 0)                                                      # plugged in too early
+        self.at(91, False); self.assertGreater(n(), 0)
+        self.ok("calibration_auto", False); self.assertEqual(n(), 0); self.at(90, False); self.assertEqual(n(), 0)
+        self.ok("calibration_auto", True); self.assertGreater(n(), 0)
+        self.at(6, False); self.assertEqual(n(), 0)
+        self.at(20, True); self.at(50, False); self.assertEqual(n(), 0)                                  # unplugged while charging again
+        self.ok("calibration", False); self.assertTrue(self.s.status()["calibration"]["auto"])
+        self.ok("calibration", True); self.at(100, True, "Full"); self.at(99, False); self.assertGreater(n(), 0)
+        self.ok("calibration", False); self.assertEqual(n(), 0)
+
+    def test_load_without_readings_stays_small(self):
+        load = calibration.Load(); load.cores = 16
+        for _ in range(9): load.adjust(None, 25, None)
+        self.assertEqual(len(load.running), 4); load.set(0)
+
+    def test_the_load_works_and_never_outlives_the_service(self):
+        code = f"import sys, time; sys.path.insert(0, {APP!r}); import calibration as c; l = c.Load(); l.set(1); time.sleep(1.5); print(l.running[0].pid, flush=True); time.sleep(30)"
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        pid = int(p.stdout.readline())
+        f = get(f"/proc/{pid}/stat").rsplit(")", 1)[1].split()
+        self.assertGreater(int(f[11]), 30)                                                              # it did use the processor
+        self.assertEqual(os.sched_getscheduler(pid), os.SCHED_IDLE)
+        p.kill(); p.wait(); p.stdout.close(); time.sleep(1.5)
+        self.assertFalse(os.path.exists(f"/proc/{pid}/stat") and get(f"/proc/{pid}/stat").rsplit(")", 1)[1].split()[0] != "Z")
+
     def test_the_whole_thing(self):
-        self.assertEqual(self.s.status()["calibration"], {"running": False, "steps": list(calibration.STEPS), "last": None})
+        self.assertEqual(self.s.status()["calibration"], {"running": False, "steps": list(calibration.STEPS), "last": None, "auto": True})
         self.ok("calibration", True)
         self.assertFalse(self.limit()); self.assertFalse(self.set("calibration", True)["ok"])
         self.assertIn("stop that first", self.set("charge_limit", True)["error"]); self.assertFalse(self.set("rapid_charge", True)["ok"])
@@ -115,7 +158,7 @@ class Calibration(Base):
         self.assertEqual(self.at(100, True, "Full"), ("unplug", "Unplug the charger now"))
         self.assertFalse(calibration.load(calibration.SAY)["awake"])
         self.assertEqual(self.at(99, False), ("drain", "Running down to 6%")); self.assertTrue(calibration.load(calibration.SAY)["awake"])
-        self.s = daemon.Service()                                                                         # a restart in between
+        self.s.calibrator.load.set(0); self.s = daemon.Service()                                          # a restart in between
         self.assertEqual(self.at(40, True), ("drain", "Unplug the charger again")); self.assertFalse(calibration.load(calibration.SAY)["awake"])
         self.assertEqual(self.at(7, False)[0], "drain")
         self.assertEqual(self.at(6, False), ("plug", "Plug in the charger now")); self.assertFalse(calibration.load(calibration.SAY)["awake"])
