@@ -10,14 +10,21 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import fixers
+from . import fixers, v4l2
 from .checks import FAIL, OK, SKIP, WARN, Check, Fix, Result, WINDOWS_MOUNT, windows_partition
-from .util import HOME, pkg_version, read, run, unit_state, which
+from .util import HOME, pkg_version, read, run, stress, unit_state, which
+
+
+def has_nvidia_card():
+    """From sysfs, which the kernel fills in at boot: reading it never wakes a sleeping RTX"""
+    for d in Path("/sys/bus/pci/devices").glob("*"):
+        if read(d / "vendor").strip() == "0x10de" and read(d / "class").strip().startswith("0x03"):
+            return True
+    return False
 
 
 def h_nvidia(ctx):
-    rc, pci, _ = run(["lspci"], timeout=10)
-    if rc == 0 and "nvidia" not in pci.lower():
+    if not has_nvidia_card():
         return None   # this laptop has no NVIDIA graphics
     if not which("nvidia-smi"):
         return Result(FAIL, "The NVIDIA driver isn't installed or nvidia-smi is missing.",
@@ -33,10 +40,9 @@ def h_nvidia(ctx):
                       Fix("Reinstalled the NVIDIA driver", ["sudo pacman -S nvidia-utils lib32-nvidia-utils"],
                           after="Reboot afterwards."))
     name = out.strip().splitlines()[0] if out.strip() else "NVIDIA GPU"
-    if which("glxinfo"):
-        env = dict(os.environ, __NV_PRIME_RENDER_OFFLOAD="1", __GLX_VENDOR_LIBRARY_NAME="nvidia")
-        rc2, gl, _ = run(["glxinfo", "-B"], timeout=20, env=env)
-        if rc2 == 0 and "NVIDIA" not in gl:
+    if stress():      # can a program draw on it? (the built-in test program asks the NVIDIA card's EGL for its renderer)
+        rc2, gl, _ = run([stress(), "gpu-info", "--nvidia"], timeout=20)
+        if (rc2 == 0 and "NVIDIA" not in gl) or (rc2 == 2 and "NVIDIA card has no EGL display" in gl):
             return Result(FAIL, f"{name} is loaded, but apps can't draw on it (they fall back to the Intel graphics).",
                           Fix("Reinstalled the NVIDIA OpenGL libraries", ["sudo pacman -S nvidia-utils lib32-nvidia-utils"],
                               after="Reboot afterwards."))
@@ -103,15 +109,13 @@ def h_camera(ctx):
     nodes = sorted(Path("/sys/class/video4linux").glob("video*"))
     if not nodes:
         return Result(WARN, "No camera detected.", manual="Slide the camera switch on the right side of the laptop to on.")
-    if not which("v4l2-ctl"):
-        return Result(OK, "Camera detected (install v4l-utils to test capturing a frame).")
-    dev = f"/dev/{nodes[0].name}"
-    rc, out, err = run(["v4l2-ctl", "-d", dev, "--stream-mmap", "--stream-count=3", "--stream-to=/dev/null"], timeout=30)
-    if rc == 0:
+    found = v4l2.cameras()
+    ok, why = v4l2.capture(found[0]) if found else (False, "it doesn't offer video")
+    if ok:
         return Result(OK, "The camera captured test frames.")
-    if "busy" in (out + err).lower():
+    if why == "busy":
         return Result(WARN, "The camera is in use by another app, so it couldn't be tested.")
-    return Result(FAIL, "The camera is detected but couldn't capture: " + (err or out).strip()[:150],
+    return Result(FAIL, "The camera is detected but couldn't capture: " + why[:150],
                   manual="Close other camera apps, toggle the camera switch off and on, or reboot.")
 
 

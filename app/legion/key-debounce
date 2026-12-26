@@ -25,7 +25,7 @@ Runs as root (computer-manager-debounce.service), without network access. Standa
 Usage: key-debounce [--config FILE] [--ms 45] [--key KEY=MS]... [--builtin] [--skip NAME]...
   --key B=125   a longer limit for one badly worn letter. Repeats between --ms and this are too slow
                 to be surely a bounce, so the spelling decides (hunspell's dictionaries, any language
-                installed): "rabbit" keeps its bb, "bbird" becomes bird. The second letter waits for
+                installed, else the English list that comes with it): "rabbit" keeps its bb, "bbird" becomes bird. The second letter waits for
                 the next key, or 250 ms. What no dictionary knows (passwords, codes) gets one letter.
                 Digits never get a longer limit: nothing can tell whether the 77 in 177 is right.
 """
@@ -66,6 +66,9 @@ def read(path):
         return ""
 
 
+BUILTIN_WORDS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "words", "en_US.dic")   # SCOWL, see words/COPYING
+
+
 class Words:
     """Knows from the spelling dictionaries whether a letter is doubled at some place in a word."""
     NAME = 0.3                           # a name counts less than a word: "web", not "Webb"
@@ -74,6 +77,8 @@ class Words:
         files, self.tables, self.starts = {}, {}, {}
         for f in sorted(glob.glob(f"{folder}/*.dic"), key=lambda f: (not re.search(r"en_US|es_ES|es_any", f), f)):
             files.setdefault(os.path.basename(f)[:2], f)         # one dictionary per language
+        if "en" not in files and os.path.exists(BUILTIN_WORDS):  # without hunspell-en_us: the English list that comes with it
+            files["en"] = BUILTIN_WORDS
         for lang, f in files.items():
             try:
                 self.tables[lang], self.starts[lang] = self.load(f, set(codes), HEBREW if lang == "he" else LETTERS)
@@ -466,7 +471,7 @@ def main():
     words = Words(per_key) if set(per_key) & set(LETTERS.values()) else None
     if words:
         log("checking the spelling of doubtful double letters with: " + ", ".join(words.tables) if words.tables else
-            "no dictionaries in /usr/share/hunspell (package hunspell-en_us): real double letters typed fast are lost")
+            "no dictionaries, not even the built-in English one: real double letters typed fast are lost")
     boards, given_up, retry, next_total = {}, set(), {}, time.monotonic() + 3600
     while not stop.is_set():
         present = set(glob.glob("/sys/class/input/event*"))

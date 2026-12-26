@@ -73,8 +73,16 @@ def osd(icon, text):
         "/org/kde/osdService", "--method", "org.kde.osdService.showText", icon, text)
 
 
+def gv(text):
+    """A string in GVariant's text form, for gdbus"""
+    return "'" + str(text).replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
+
+
 def notify(title, body, icon="computer-laptop", ms=10000):
-    run("notify-send", "-a", "Legion", "-i", icon, "-t", str(ms), title, body)
+    # KDE's notification service, straight through gdbus (was notify-send)
+    run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+        "--method", "org.freedesktop.Notifications.Notify", gv("Legion"), "uint32 0", gv(icon), gv(title), gv(body),
+        "@as []", "@a{sv} {}", f"int32 {int(ms)}")
 
 
 # ---------- the keys ----------

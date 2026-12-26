@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""legion-session's questions about `pactl --format=json` output, instead of jq. Reads the JSON on standard input.
+
+Each query does what the jq filter next to it did, with the same output (one value a line) and exit codes:
+  monitors                   [.[] | select(.name | endswith(".monitor")) | .index]   (one JSON list)
+  mic-movers MONS RE         mic streams to move: not desktop-sound capture, not the noise filters, and following the
+                             default mic or a voice app
+  out-movers RE              sound streams to move: following the default output, or a voice app
+  builtin-users SOURCE RE    streams pointed at SOURCE on purpose (say OBS), not the noise filter and not a voice app
+  jack-headset NAME          exit 0 while source NAME's active port is a headset (jq -e: the last answer decides)
+  card-profile CARD          the card's active profile
+  call-streams RE            mic streams opened by voice apps
+  app-name INDEX             the stream's application.name, or an empty line
+"""
+import json
+import re
+import sys
+
+
+def alt(*values):
+    """jq's a // b: the first that isn't null or false"""
+    for v in values:
+        if v is not None and v is not False:
+            return v
+    return values[-1] if values else None
+
+
+def target(item):
+    p = item.get("properties") or {}
+    return alt(p.get("target.object"), p.get("node.target"))
+
+
+def prop(item, name, default=""):
+    return alt((item.get("properties") or {}).get(name), default)
+
+
+def show(v):
+    print(v if isinstance(v, str) else json.dumps(v))
+
+
+def main(argv):
+    if not argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    q, args = argv[0], argv[1:]
+    try:
+        items = json.load(sys.stdin)
+    except ValueError:
+        return 2
+    if not isinstance(items, list):
+        return 2
+    items = [i for i in items if isinstance(i, dict)]
+    if q == "monitors":
+        print(json.dumps([i.get("index") for i in items if str(i.get("name", "")).endswith(".monitor")], separators=(",", ":")))
+    elif q == "mic-movers" and len(args) == 2:
+        mons, apps = json.loads(args[0] or "[]"), re.compile(args[1])
+        for i in items:
+            if i.get("source") in mons or re.search(r"^capture\.(mic_ns|dock_mic)$", str(prop(i, "node.name"))):
+                continue
+            if target(i) is None or apps.search(str(prop(i, "application.name"))):
+                show(i.get("index"))
+    elif q == "out-movers" and len(args) == 1:
+        apps = re.compile(args[0])
+        for i in items:
+            if target(i) is None or apps.search(str(prop(i, "application.name"))):
+                show(i.get("index"))
+    elif q == "builtin-users" and len(args) == 2:
+        source, apps = json.loads(args[0]), re.compile(args[1])
+        for i in items:
+            if (i.get("source") == source and prop(i, "node.name") != "capture.mic_ns" and target(i) is not None
+                    and not apps.search(str(prop(i, "application.name")))):
+                show(i.get("index"))
+    elif q == "jack-headset" and len(args) == 1:
+        answers = [bool(re.search(r"headset|^analog-input-mic$", str(alt(i.get("active_port"), "")), re.I))
+                   for i in items if i.get("name") == args[0]]
+        return 0 if answers and answers[-1] else (1 if answers else 4)
+    elif q == "card-profile" and len(args) == 1:
+        for i in items:
+            if i.get("name") == args[0]:
+                show(i.get("active_profile"))
+    elif q == "call-streams" and len(args) == 1:
+        apps = re.compile(args[0])
+        for i in items:
+            if apps.search(str(prop(i, "application.name"))):
+                show(i.get("index"))
+    elif q == "app-name" and len(args) == 1:
+        want = json.loads(args[0])
+        for i in items:
+            if i.get("index") == want:
+                show(prop(i, "application.name"))
+    else:
+        print(f"pw-json: unknown question {q!r} or wrong arguments", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

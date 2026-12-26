@@ -38,8 +38,11 @@ STAMP="$STATE/last-update"
 AUTO_FLAG="$STATE/auto-call"                         # present while call mode was switched on automatically
 MIC_OFF="$STATE/builtin-mic-off"                     # present while the built-in mic is powered off
 
+HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+Q="$HERE/pw-json"                                    # reads pactl's JSON (was jq)
+notify() { computerctl notify "$@" >/dev/null 2>&1; }  # app icon title text (was notify-send)
 log()  { logger -t legion-session "$*"; }
-note() { notify-send -a "Buds" -i audio-headset "$1" "$2" 2>/dev/null; }
+note() { notify "Buds" audio-headset "$1" "$2"; }
 mkdir -p "$STATE"
 
 # ---------- headset helpers ----------
@@ -97,24 +100,14 @@ move_mics() {  # $1 = source; moves apps that follow the default mic, plus voice
                # An app pointed at a specific input (say OBS on the built-in mic) stays where you put it,
                # Desktop-sound capture (.monitor sources) and the two noise filters are never touched.
   local mons
-  mons=$(pactl --format=json list sources | jq -c '[.[] | select(.name | endswith(".monitor")) | .index]')
+  mons=$(pactl --format=json list sources | "$Q" monitors)
   [[ -n $mons ]] || mons='[]'
-  pactl --format=json list source-outputs |
-    jq -r --argjson mons "$mons" --arg re "$CALL_APPS" '
-      .[] | .source as $s | select($mons | any(. == $s) | not)
-          | select((.properties["node.name"] // "") | test("^capture\\.(mic_ns|dock_mic)$") | not)
-          | select(((.properties["target.object"] // .properties["node.target"]) == null)
-                   or ((.properties["application.name"] // "") | test($re)))
-          | .index' |
+  pactl --format=json list source-outputs | "$Q" mic-movers "$mons" "$CALL_APPS" |
     while read -r id; do pactl move-source-output "$id" "$1" 2>/dev/null; done
 }
 move_outs() {  # $1 = sink; moves apps that follow the default output, plus voice apps (Discord, Zoom).
                # An app pointed at a specific output (say OBS monitoring on the speakers) stays put.
-  pactl --format=json list sink-inputs |
-    jq -r --arg re "$CALL_APPS" '
-      .[] | select(((.properties["target.object"] // .properties["node.target"]) == null)
-                   or ((.properties["application.name"] // "") | test($re)))
-          | .index' |
+  pactl --format=json list sink-inputs | "$Q" out-movers "$CALL_APPS" |
     while read -r id; do pactl move-sink-input "$id" "$1" 2>/dev/null; done
 }
 builtin_users() {  # ids of apps you've set to record from the built-in mic (say OBS); apps that
@@ -122,18 +115,11 @@ builtin_users() {  # ids of apps you've set to record from the built-in mic (say
   local idx
   idx=$(pactl list short sources | awk -v n="$BUILTIN_MIC" '$2 == n {print $1; exit}')
   [[ -n $idx ]] || return 0
-  pactl --format=json list source-outputs |
-    jq -r --argjson s "$idx" --arg re "$CALL_APPS" '
-      .[] | select(.source == $s)
-          | select((.properties["node.name"] // "") != "capture.mic_ns")
-          | select((.properties["target.object"] // .properties["node.target"]) != null)
-          | select((.properties["application.name"] // "") | test($re) | not)
-          | .index'
+  pactl --format=json list source-outputs | "$Q" builtin-users "$idx" "$CALL_APPS"
 }
 jack_headset() {  # true while a headset with a mic is plugged into the laptop's own 3.5 mm jack
                   # (the Legion's Realtek switches the built-in mic's port to analog-input-mic)
-  pactl --format=json list sources |
-    jq -e --arg n "$BUILTIN_MIC" '.[] | select(.name == $n) | (.active_port // "") | test("headset|^analog-input-mic$"; "i")' >/dev/null 2>&1
+  pactl --format=json list sources | "$Q" jack-headset "$BUILTIN_MIC" >/dev/null 2>&1
 }
 builtin_off() {  # another mic took over: power the laptop mic down, unless an app (say OBS) records from it
   jack_headset && return 0                           # the "laptop mic" is the jack headset's mic: keep it
@@ -170,7 +156,7 @@ use_usb() {  # $1 = USB sink: make its analog output and mic the defaults
   log "switched to $out${m:+ (mic $m)}"
 }
 bt_card()    { pactl list short cards | awk '$2 ~ /^bluez_card/ {print $2; exit}'; }
-bt_profile() { pactl --format=json list cards | jq -r --arg c "$1" '.[] | select(.name == $c) | .active_profile'; }
+bt_profile() { pactl --format=json list cards | "$Q" card-profile "$1"; }
 wait_for() {  # $1 = sources|sinks, $2 = name prefix; prints the first match, waiting up to 5 s
   local i n
   for i in $(seq 1 25); do
@@ -181,8 +167,7 @@ wait_for() {  # $1 = sources|sinks, $2 = name prefix; prints the first match, wa
   return 1
 }
 call_streams() {  # ids of mic streams opened by voice apps
-  pactl --format=json list source-outputs |
-    jq -r --arg re "$CALL_APPS" '.[] | select((.properties["application.name"] // "") | test($re)) | .index'
+  pactl --format=json list source-outputs | "$Q" call-streams "$CALL_APPS"
 }
 headset_sink() { local s; s=$(wait_for sinks bluez_output) && pactl set-default-sink "$s" && move_outs "$s"; }
 
@@ -232,7 +217,7 @@ wake_speakers() {
   if [[ -n $u ]]; then use_usb "$u"; return; fi       # a USB headset is still plugged in: use it
   use_hdmi && return                                  # no headset, but the TV is connected
   last_wake=$now
-  profile=$(pactl --format=json list cards | jq -r --arg c "$CARD" '.[] | select(.name==$c) | .active_profile')
+  profile=$(pactl --format=json list cards | "$Q" card-profile "$CARD")
   if [[ -z $profile || $profile == off ]]; then log "speaker card not found"; return; fi
   builtin_on
   pactl set-default-sink "$SPEAKERS" 2>/dev/null
@@ -249,7 +234,7 @@ auto_call_start() {  # $1 = new mic stream id
   [[ $AUTO_CALL == yes ]] || return
   card=$(bt_card); [[ -n $card ]] || return
   [[ $(bt_profile "$card") == a2dp* ]] || return
-  app=$(pactl --format=json list source-outputs | jq -r --argjson i "$1" '.[] | select(.index == $i) | .properties["application.name"] // ""')
+  app=$(pactl --format=json list source-outputs | "$Q" app-name "$1")
   [[ $app =~ $CALL_APPS ]] || return
   call_mode "$card" && touch "$AUTO_FLAG" && note "Buds: call mode" "In a call: using the Buds mic"
 }
@@ -319,9 +304,10 @@ audio_loop() {
 update_prompt() {
   local before; before=$(cat "$STAMP" 2>/dev/null)
   while true; do
-    kdialog --title "Weekly update" --yes-label "Update now" --no-label "Remind me in 1 hour" \
-      --cancel-label "Skip this week" \
-      --yesnocancel "Time for the weekly system update (repo packages + AUR).\n\nClose games and save your work first."
+    # a notification with three buttons (was a kdialog window); closing it is "Skip this week", as kdialog's Cancel was
+    computerctl ask --app "Weekly update" --icon system-software-update --title "Weekly update" \
+      --yes "Update now" --no "Remind me in 1 hour" --cancel "Skip this week" \
+      "Time for the weekly system update (repo packages + AUR). Close games and save your work first."
     case $? in
       0) break ;;
       1) sleep 3600
@@ -359,10 +345,10 @@ steam_watch() {  # a running game is never interrupted: Steam switches when you 
     have=$(cat "$cfg" 2>/dev/null)
     [[ $want == "$have" ]] && { warned=""; continue; }
     if pgrep -f 'SteamLaunch AppId=' >/dev/null; then
-      [[ -n $warned ]] || notify-send -a Steam -i steam "Steam GPU" "A game is running on the $have GPU. Steam switches to $want when you quit it." 2>/dev/null
+      [[ -n $warned ]] || notify Steam steam "Steam GPU" "A game is running on the $have GPU. Steam switches to $want when you quit it."
       warned=1; continue
     fi
-    notify-send -a Steam -i steam "Steam GPU" "Restarting Steam on the $want GPU." 2>/dev/null
+    notify Steam steam "Steam GPU" "Restarting Steam on the $want GPU."
     log "restarting Steam on the $want GPU (was $have)"
     /usr/bin/steam -shutdown >/dev/null 2>&1
     i=0; while pgrep -x steam >/dev/null && (( i < 30 )); do sleep 1; i=$((i + 1)); done
@@ -510,8 +496,8 @@ ensure_configs() {
   fi
   heal "$WPC/51-usb-headset-analog-mic.conf" usb_rule && fixed=1
   (( fixed )) || return 0
-  notify-send -a "Legion audio" -i audio-card "Audio settings restored" \
-    "A missing audio config was put back and audio restarted. Quit and reopen Discord." 2>/dev/null
+  notify "Legion audio" audio-card "Audio settings restored" \
+    "A missing audio config was put back and audio restarted. Quit and reopen Discord."
   systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service
   sleep 3
 }

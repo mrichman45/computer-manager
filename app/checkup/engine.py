@@ -22,7 +22,7 @@ from .checks import FAIL, INFO, OK, WARN, Context, run_checks
 from .machine import detect, nicknames, profiles, set_name
 from .root import RootSession
 from .stability import StabilityOptions, StabilityRun
-from .util import which
+from .util import stress
 
 SOCKET = os.environ.get("XDG_RUNTIME_DIR", "/tmp") + "/computer-manager-setup.sock"
 LIB = Path(__file__).resolve().parent.parent
@@ -31,7 +31,6 @@ ALONE = 60               # seconds without a question before a stability test no
 LOG_MAX = 4000
 STAGES = {"cpu": "Testing the processor", "gpu": "Testing the graphics", "admin": "Waiting for your password", "ram": "Testing the memory",
           "disks": "Checking the drives", "log": "Checking the system log", "health": "Testing this computer's setup", "done": "Finished"}
-TOOLS = {"cpu": ("stress-ng", "stress-ng"), "gpu": ("glmark2", "glmark2"), "ram": ("memtester", "memtester"), "disk": ("smartctl", "smartmontools")}
 
 
 class Refused(Exception):
@@ -245,12 +244,6 @@ class Engine:
             raise Refused("nothing needs to be applied again")
         return self.offer(runner.build_plan(chosen), f"Applying fixes again on {self.machine.display}")
 
-    def ask_plan_tools(self):
-        missing = [p for cmd, p in TOOLS.values() if not which(cmd)]
-        if not missing:
-            raise Refused("the test programs are all installed")
-        return self.offer(runner.Plan(items=[], script=["sudo pacman -S --needed " + " ".join(missing)]), "Installing the test programs", "tools")
-
     def ask_apply(self, number):
         with self.lock:
             if not self.plan or self.plan[0] != number:
@@ -278,7 +271,8 @@ class Engine:
 
     # ---------- the stability test ----------
     def missing(self):
-        return [k for k, (cmd, _) in TOOLS.items() if not which(cmd)]
+        """The parts that can't run: all of them need the built-in test program, the drive check only Python"""
+        return [] if stress() else ["cpu", "gpu", "ram"]
 
     def shown_test(self):
         t = self.test

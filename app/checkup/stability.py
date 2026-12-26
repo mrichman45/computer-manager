@@ -13,7 +13,10 @@ from . import sensors
 from .awake import KeepAwake
 from .checks import FAIL, OK, SKIP, WARN
 from .root import RootSession
-from .util import HOME, which
+from .util import HOME, stress
+
+
+MISSING = "The built-in test program is missing: reinstall Computer Manager."
 
 
 @dataclass
@@ -138,14 +141,12 @@ class StabilityRun:
     # ---------- tests ----------
     def _cpu(self, workdir):
         self.stage = "cpu"
-        if not which("stress-ng"):
-            return self._result("cpu", "CPU", SKIP, "stress-ng isn't installed.")
+        if not stress():
+            return self._result("cpu", "CPU", SKIP, MISSING)
         before = sensors.throttle_count()
         log = workdir / "cpu.log"
         with open(log, "w") as f:
-            self._proc = subprocess.Popen(
-                ["stress-ng", "--cpu", "0", "--cpu-method", "all", "--verify",
-                 "--timeout", f"{self.opts.cpu_min}m", "--metrics-brief"], stdout=f, stderr=subprocess.STDOUT)
+            self._proc = subprocess.Popen([stress(), "cpu", str(self.opts.cpu_min * 60)], stdout=f, stderr=subprocess.STDOUT)
             rc = self._wait(self._proc, self.opts.cpu_min * 60 + 30)
         if self._cancel.is_set():
             return
@@ -156,8 +157,8 @@ class StabilityRun:
         throttles = (after - before) if before is not None and after is not None else None
         self._note(f"CPU: max {tmax}°C, average {favg:.0f} MHz"
                    + (f", {throttles} throttling events" if throttles is not None else ""))
-        if (rc not in (0, None)) or re.search(r"failed: [1-9]", text):
-            self._note("stress-ng errors:\n" + "\n".join(l for l in text.splitlines() if "fail" in l.lower() and "failed: 0" not in l)[:2000])
+        if (rc not in (0, None)) or "ERROR" in text:
+            self._note("Processor test errors:\n" + "\n".join(l for l in text.splitlines() if l.startswith(("ERROR", "RESULT")))[:2000])
             self._result("cpu", "CPU", FAIL, "Calculation errors or a crash under load. Check undervolt/overclock settings and cooling.")
         elif tmax >= self.cpu_limit:
             self._result("cpu", "CPU", WARN, f"Stable, but reached {tmax}°C (limit for this computer: {self.cpu_limit}°C). Clean the vents, use a cooling pad, or a lower performance mode.")
@@ -168,31 +169,35 @@ class StabilityRun:
 
     def _gpu(self, workdir):
         self.stage = "gpu"
-        if not which("glmark2"):
-            return self._result("gpu", "GPU", SKIP, "glmark2 isn't installed.")
-        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-            return self._result("gpu", "GPU", SKIP, "Needs to run from the desktop.")
-        env = dict(os.environ)
-        if self._nvidia:  # run on the NVIDIA card on laptops with switchable graphics
-            env.update(__NV_PRIME_RENDER_OFFLOAD="1", __GLX_VENDOR_LIBRARY_NAME="nvidia",
-                       __VK_LAYER_NV_optimus="NVIDIA_only")
+        if not stress():
+            return self._result("gpu", "GPU", SKIP, MISSING)
+        # off screen, so it works from the desktop and without one; on the NVIDIA card where there is one
         log = workdir / "gpu.log"
         with open(log, "w") as f:
-            self._proc = subprocess.Popen(["glmark2", "--off-screen", "--run-forever", "-s", "1920x1080"],
-                                          stdout=f, stderr=subprocess.STDOUT, env=env)
-            rc = self._wait(self._proc, self.opts.gpu_min * 60)
+            self._proc = subprocess.Popen([stress(), "gpu", str(self.opts.gpu_min * 60)] + (["--nvidia"] if self._nvidia else []),
+                                          stdout=f, stderr=subprocess.STDOUT)
+            rc = self._wait(self._proc, self.opts.gpu_min * 60 + 30)
         if self._cancel.is_set():
             return
         text = log.read_text(errors="replace")
-        m = re.search(r"GL_RENDERER:\s*(.+)", text)
+        m = re.search(r"^RENDERER (.+)$", text, re.M)
         renderer = m.group(1).strip() if m else "GPU"
+        fps = re.findall(r"fps=([\d.]+)", text)
         temps = self.samples.of("gpu", "gpu_temp")
         gmax, gclk, gpow = _max(temps), _avg(self.samples.of("gpu", "gpu_mhz")), _max(self.samples.of("gpu", "gpu_w"))
-        self._note(f"GPU ({renderer}): max {gmax:.0f}°C, average {gclk:.0f} MHz, peak {gpow:.0f} W. "
-                   "glmark2 is a moderate load; for a full torture test also run Unigine Superposition or a demanding game.")
-        if rc not in (None, 0):
-            self._note("glmark2 output:\n" + text[-1500:])
-            self._result("gpu", "GPU", FAIL, f"The test program crashed (exit {rc}).")
+        self._note(f"GPU ({renderer}): max {gmax:.0f}°C, average {gclk:.0f} MHz, peak {gpow:.0f} W"
+                   + (f", {float(fps[-1]):.0f} frames a second" if fps else "") + ". "
+                   "For a full torture test also run Unigine Superposition or a demanding game.")
+        if rc == 2:
+            reason = re.findall(r"^RESULT (.+)$", text, re.M)
+            self._result("gpu", "GPU", SKIP, "Couldn't start drawing" + (f": {reason[-1]}." if reason else "."))
+        elif rc == 1:
+            self._note("Graphics test output:\n" + text[-1500:])
+            self._result("gpu", "GPU", FAIL, "Pictures came out wrong under load: the graphics card makes mistakes. Check its overclock, "
+                                             "temperatures and the driver.")
+        elif rc not in (None, 0):
+            self._note("Graphics test output:\n" + text[-1500:])
+            self._result("gpu", "GPU", FAIL, f"The graphics driver failed or the test crashed (exit {rc}).")
         elif gmax >= self.gpu_limit:
             self._result("gpu", "GPU", WARN, f"Stable, but reached {gmax:.0f}°C (limit for this computer: {self.gpu_limit}°C). Check vents and fans.")
         else:
@@ -201,8 +206,8 @@ class StabilityRun:
     def _root_part(self, start_epoch):
         ram = 0
         if self.opts.do_ram:
-            if not which("memtester"):
-                self._result("ram", "RAM", SKIP, "memtester isn't installed.")
+            if not stress():
+                self._result("ram", "RAM", SKIP, MISSING)
             else:
                 ram = self.opts.ram_mb
                 if not ram:
@@ -211,9 +216,7 @@ class StabilityRun:
                         if line.startswith("MemAvailable:"):
                             avail = int(line.split()[1]) // 1024
                     ram = min(avail // 4, 4096)
-        smart = 1 if (self.opts.do_disk and which("smartctl")) else 0
-        if self.opts.do_disk and not smart:
-            self._result("disk", "Disks", SKIP, "smartctl isn't installed.")
+        smart = 1 if self.opts.do_disk else 0
 
         self.stage = "admin"
         self.on_stage("admin", 0, 0)
@@ -229,11 +232,13 @@ class StabilityRun:
                     if self.stage == "ram":
                         ram_start = time.time()
                     self.on_stage(self.stage, 0, 0)
-                elif line.startswith("MEMTESTER "):
-                    ram_lines.append(line[10:])
-                    est = max(60, ram // 4)
-                    if ram_start:
-                        self.on_stage("ram", max(0, int(est - (time.time() - ram_start))), est)
+                elif line.startswith("MEMTEST "):
+                    ram_lines.append(line[8:])
+                    m = re.match(r"PROGRESS (\d+)", line[8:])
+                    if m and ram_start:     # the time left, from how far it has got
+                        done, took = int(m[1]), time.time() - ram_start
+                        est = int(took * 100 / done) if done >= 5 else max(60, ram // 30)
+                        self.on_stage("ram", max(0, int(est - took)), est)
                 elif line.startswith("RAM_RC "):
                     ram_rc = int(line.split()[1])
                 elif line.startswith("SMART "):
@@ -252,12 +257,13 @@ class StabilityRun:
 
         if ram:
             self._note(f"RAM: tested {ram} MB. For a complete test, boot MemTest86+ from a USB stick overnight.")
-            if ram_rc in (None, 127):
-                self._result("ram", "RAM", SKIP, "memtester couldn't be started.")
+            if ram_rc in (None, 127, 2):
+                self._result("ram", "RAM", SKIP, "The memory test couldn't be started" +
+                             (f": {ram_lines[-1][7:]}." if ram_lines and ram_lines[-1].startswith("RESULT ") else "."))
             elif ram_rc == 0:
                 self._result("ram", "RAM", OK, f"No errors in {ram} MB.")
             else:
-                self._note("memtester output:\n" + "\n".join(ram_lines[-20:]))
+                self._note("Memory test output:\n" + "\n".join(ram_lines[-20:]))
                 self._result("ram", "RAM", FAIL, "Memory errors found. Confirm with MemTest86+, and reset any RAM overclock/XMP.")
 
         if klog:
@@ -286,12 +292,19 @@ class StabilityRun:
         title = f"Disk {d}"
         health = data.get("nvme_smart_health_information_log", {})
         used, media = health.get("percentage_used"), health.get("media_errors")
+        bad = data.get("bad_sectors")
         passed = data.get("smart_status", {}).get("passed")
-        self._note(f"/dev/{d} {model}: wear used {used if used is not None else 'n/a'}%, media errors {media if media is not None else 'n/a'}")
+        if "nvme_smart_health_information_log" in data or "bad_sectors" not in data:
+            self._note(f"/dev/{d} {model}: wear used {used if used is not None else 'n/a'}%, media errors {media if media is not None else 'n/a'}"
+                       + (f" ({data['error']})" if data.get("error") else ""))
+        else:
+            self._note(f"/dev/{d} {model}: bad or waiting sectors {bad}")
         if passed is False:
             self._result(f"disk:{d}", title, FAIL, "The drive reports it is failing. Back up now.")
         elif media:
             self._result(f"disk:{d}", title, WARN, f"{media} media errors recorded. Keep backups current.")
+        elif bad:
+            self._result(f"disk:{d}", title, WARN, f"{bad} bad or unreadable sectors recorded. Keep backups current.")
         elif passed:
             self._result(f"disk:{d}", title, OK, "Healthy" + (f", {used}% of rated life used." if used is not None else "."))
         else:

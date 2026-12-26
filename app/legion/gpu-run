@@ -12,4 +12,6 @@ if [ "${1:-}" = --which ]; then echo "$gpu"; exit 0; fi
 if [ "$gpu" = intel ]; then exec "$HOME/.local/bin/intel-run" "$@"; fi
 # launched from an Intel-pinned app: drop those settings so this can use the RTX
 unset VK_ICD_FILENAMES VK_DRIVER_FILES DRI_PRIME MESA_VK_DEVICE_SELECT __GLX_VENDOR_LIBRARY_NAME __EGL_VENDOR_LIBRARY_FILENAMES VK_LOADER_DRIVERS_SELECT DXVK_FILTER_DEVICE_NAME VKD3D_FILTER_DEVICE_NAME
-exec prime-run "$@"
+# what nvidia-prime's prime-run sets: OpenGL, Vulkan and EGL through the NVIDIA card
+export __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia
+exec "$@"

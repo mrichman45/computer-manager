@@ -16,6 +16,54 @@ def run(*cmd, timeout=10, **kw):
         return subprocess.CompletedProcess(cmd, 127, "", str(e))
 
 
+# ---------- notifications (instead of notify-send and kdialog) ----------
+
+NOTES = ("--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications")
+
+
+def gv(text):
+    """A string in GVariant's text form, as gdbus reads its arguments"""
+    return "'" + str(text).replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
+
+
+def notify(app, icon, title, body="", ms=-1, actions=(), urgency=1):
+    """A notification through KDE's notification service; returns its number, or None when nothing showed it"""
+    acts = "[" + ", ".join(gv(a) for a in actions) + "]" if actions else "@as []"
+    r = run("gdbus", "call", *NOTES, "--method", "org.freedesktop.Notifications.Notify", gv(app), "uint32 0", gv(icon), gv(title), gv(body),
+            acts, "{'urgency': <byte %d>}" % urgency, f"int32 {int(ms)}")
+    m = re.search(r"uint32 (\d+)", r.stdout)
+    return int(m[1]) if r.returncode == 0 and m else None
+
+
+def ask(app, icon, title, text, yes, no, cancel=None):
+    """A question as a notification with buttons, like kdialog --yesnocancel: 0 = yes, 1 = no (or it went away
+    unanswered), 2 = cancel or closed, 3 = nothing could show it. Waits for the answer."""
+    try:
+        mon = subprocess.Popen(["gdbus", "monitor", *NOTES], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return 3
+    try:
+        time.sleep(0.3)                                  # listening before it shows, so no answer is missed
+        acts = ["yes", yes, "no", no] + (["cancel", cancel] if cancel else [])
+        nid = notify(app, icon, title, text, ms=0, actions=acts, urgency=2)    # 2 stays on the screen until answered
+        if nid is None:
+            return 3
+        for line in mon.stdout:
+            m = re.search(r"\.(ActionInvoked|NotificationClosed) \(uint32 (\d+), (?:'([^']*)'|uint32 (\d+))\)", line)
+            if not m or int(m[2]) != nid:
+                continue
+            if m[1] == "ActionInvoked":
+                return {"yes": 0, "no": 1, "cancel": 2}.get(m[3], 1)
+            return 1 if m[4] == "1" else 2               # 1 = it expired; otherwise closed, which kdialog took as Cancel
+        return 3
+    finally:
+        mon.terminate()
+        try:
+            mon.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            mon.kill()
+
+
 # ---------- the built-in screen ----------
 
 def screen():
@@ -71,13 +119,12 @@ def history(limit=5):
 
 def updates():
     """Asks the package servers; doesn't change anything."""
-    r = run("checkupdates", timeout=90)
-    if r.returncode == 127:
-        raise ValueError("checkupdates is missing (package pacman-contrib)")
-    if r.returncode not in (0, 2):                       # 2 = nothing to update
-        raise ValueError((r.stderr.strip().splitlines() or ["the package servers didn't answer"])[-1])
+    from checkup import pacdb                            # checkupdates, built in
+    rc, text, err = pacdb.checkupdates()
+    if rc not in (0, 2):                                 # 2 = nothing to update
+        raise ValueError(err or "the package servers didn't answer")
     out = []
-    for line in r.stdout.splitlines():
+    for line in text.splitlines():
         p = line.split()
         if len(p) == 4:
             out.append({"name": p[0], "old": p[1], "new": p[3]})
@@ -166,7 +213,7 @@ def tell_reminders(worked):
     told, now = [], int(time.time())
     try:
         left = len(updates())
-    except ValueError:                                   # no network or no checkupdates: go by how the update ended
+    except ValueError:                                   # no network: go by how the update ended
         left = 0 if worked else None
     if left == 0:
         for name in WEEKLY:
@@ -272,9 +319,10 @@ def keep():
 
 
 def old_files():
+    """What paccache -rk OLD and -ruk GONE would remove (built in, so pacman-contrib isn't needed)"""
+    from checkup import pacdb
     old, gone = keep()
-    out = run("paccache", f"-dvk{old}", timeout=60).stdout + "\n" + run("paccache", f"-duvk{gone}", timeout=60).stdout
-    return sorted(set(re.findall(r"([^\s/]+\.pkg\.tar\.\w+)\s*$", out, re.M)))
+    return pacdb.old_packages(old, gone, cache=CACHE)
 
 
 def orphans():
@@ -340,8 +388,10 @@ def as_root(*cmd):
 def clean(what, names):
     """Yes to one of the questions. Packages are only removed if they're exactly the ones that were shown."""
     if what == "cache":
-        old, gone = keep()
-        as_root("/bin/sh", "-c", 'paccache -rk"$1" && paccache -ruk"$2"', "sh", str(old), str(gone))
+        files = [os.path.join(CACHE, f) for f in old_files()]
+        files += [f + ".sig" for f in files if os.path.exists(f + ".sig")]
+        if files:      # only names from pacman's cache folder, worked out just now
+            as_root("/usr/bin/rm", "-f", "--", *files)
     elif what == "orphans":
         if not names or sorted(names) != orphans():
             raise ValueError("The list has changed since it was shown. Look at it again first.")

@@ -14,7 +14,7 @@ def step(before):
         closed = desk.close_apps()
         print(f"game {game} started, closed: {', '.join(closed) or 'nothing'}", flush=True)
         if closed:
-            desk.run("notify-send", "-a", "Computer Manager", "-i", "applications-games", "Closed for the game", ", ".join(map(desk.pretty, closed)))
+            desk.notify("Computer Manager", "applications-games", "Closed for the game", ", ".join(map(desk.pretty, closed)))
     return game
 
 

@@ -43,9 +43,8 @@ Sheet {
         }
         Line {
             visible: page.t.missing.length > 0 && !page.testing
-            name: "Some test programs aren't installed"
-            about: "Skipped without them: " + page.t.missing.map(function (k) { return page.names[k].toLowerCase() }).join(", ") + "."
-            Pill { text: "Install them"; enabled: !setup.busy; onClicked: setup.plan("plan_tools") }
+            name: "The built-in test program is missing"
+            about: "Skipped without it: " + page.t.missing.map(function (k) { return page.names[k].toLowerCase() }).join(", ") + ". Reinstall Computer Manager to get it back."
         }
         RowLayout {
             Pill { objectName: "testStart"; strong: true; text: "Start"; enabled: !setup.busy && page.chosen.length > 0; onClicked: { setup.act("test", { quick: page.quick, parts: page.chosen }) } }
@@ -54,7 +53,6 @@ Sheet {
         }
         QQC2.Label { visible: setup.error !== ""; text: setup.error; color: app.bad; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }
-    JobCard { kinds: ["tools"] }
     Card {
         visible: page.t.stage !== undefined
         title: (page.t.stage || "") + (page.t.total ? ", " + Math.floor(page.t.left / 60) + ":" + ("0" + page.t.left % 60).slice(-2) + " left" : "")

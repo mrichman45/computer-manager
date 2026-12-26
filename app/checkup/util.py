@@ -26,6 +26,13 @@ def repo_dir():
 
 
 HELPER = Path(__file__).resolve().parent.parent / "checkup-root"
+# Computer Manager's own processor, memory and graphics tests (app/native/cm-stress.c), built by make
+STRESS = Path(__file__).resolve().parent.parent / "cm-stress"
+
+
+def stress():
+    """The built-in test program, or None when it wasn't built (a copy run straight from the source folder)"""
+    return str(STRESS) if os.access(STRESS, os.X_OK) else None
 
 
 def run(cmd, timeout=30, env=None, input=None):
