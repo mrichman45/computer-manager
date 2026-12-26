@@ -85,7 +85,7 @@ class Engine(Home):
         self.assertTrue(self.ask("apply", number=plan["number"])["ok"])
         s = self.wait()
         self.assertTrue(os.path.exists(f"{self.home}/hello"))
-        self.assertEqual((s["job"]["rc"], s["job"]["line"]), (0, "Wave."))
+        self.assertEqual((s["job"]["rc"], s["job"]["line"]), (0, "Afterwards:\n• Wave."))            # one to a line
         self.assertIn("making it", s["log"])
         self.assertEqual({r["id"]: r for r in s["results"]}["step:hello"]["status"], "ok")
         self.assertIn("**Fix:** Hello file", get(f"{self.repo}/guides/test.md"))
@@ -99,6 +99,8 @@ class Engine(Home):
         self.assertNotEqual(s["job"]["rc"], 0)
         self.assertFalse(os.path.exists(f"{self.home}/never"))
         self.assertTrue(any("were not run" in l for l in s["log"]))
+        # the card says which step failed, not the afterwards notes of steps that never ran
+        self.assertRegex(s["job"]["line"], r"^Step 1 of \d+ failed: .+\. The steps after it weren't run")
 
     def test_refused_password(self):
         put(f"{self.repo}/steps/test/010-hello.sh", "# title: Root thing\ncheck() {\n  false\n}\n\napply() {\nsudo touch /nope\n}\n")

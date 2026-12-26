@@ -261,13 +261,28 @@ class Engine:
                     if self.machine.id != "unknown":
                         guide.remember_fixes(self.machine, plan.fixed_by)
                 rc = runner.execute(plan, True, on_line=self.say) or rc
+                stopped = (self.job["step"], self.job["of"], self.job["line"])     # where it was when it ended
                 if plan.items:                           # look at everything again, so the page shows what's true now
                     self.job.update(step=0, of=0)
                     self.check_work()
-                    self.job["line"] = " ".join(plan.after)
+                self.job["line"] = self.outcome(rc, errors, stopped, plan.after)
                 return rc
             self.start(kind, title, work)
             self.plan = None
+
+    @staticmethod
+    def outcome(rc, errors, stopped, after):
+        """The card's line when a plan is done: which step failed, or what to do afterwards, one to a line.
+        After a failure the afterwards notes are left out: the steps they belong to may not have run."""
+        n, of, what = stopped
+        if errors:
+            return "Couldn't finish: " + errors[0] + ". Nothing after it was run; the output says more."
+        if rc == 126 and not n:
+            return "The password wasn't given, so nothing was changed."
+        if rc:
+            return (f"Step {n} of {of} failed: {what}. The steps after it weren't run; the output below says why."
+                    if n else f"It stopped with an error (exit {rc}); the output below says why.")
+        return "Afterwards:\n" + "\n".join("• " + a for a in after) if after else "Done."
 
     # ---------- the stability test ----------
     def missing(self):
