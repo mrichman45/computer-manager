@@ -285,22 +285,36 @@ enrolment (section 17), Steam/Heroic settings, and Bottles (Flatpak only). Compu
 | Secure Boot is on | 17. Secure Boot (do this last) | you do it; Computer Manager checks |
 | Windows is in the boot menu | Install step 8. Windows in the boot menu (when reinstalling) | you do it; Computer Manager checks — only when [ -n "$WINDOWS_UUID" ] |
 
-<a id="legion-services"></a>
-## Custom Legion services (power, audio, GPU)
+<a id="computer-manager"></a>
+## Computer Manager (the Lenovo Vantage replacement)
 
-These are no services of their own any more: [Computer Manager](#computer-manager) does it all, with
-one root service and one service in your session, and only on the Legion. Change the settings on its **Automation** page, or in
-`/etc/computer-manager/automation.conf` and `~/.config/computer-manager/legion-session.conf`; updates don't touch those files.
-Only the drive repair script stays in this repo, in `tools/legion/`, with `__NTFS_UUID__` as a placeholder that Computer Manager
+The app this guide belongs to (called Laptop Control until 1.0.0, when Checkup became part of it): a root service
+(`computer-manager.service`), an app, a panel widget, and `computerctl` in the terminal. It sets the power mode, full-speed fans, charge limit,
+rapid charging, USB charging, display overdrive, Fn lock, Windows key lock, touchpad and graphics mode. CPU speed
+per mode is on its Automation page, power limits, fan curve and RTX clocks on its Tuning page.
+
+- It never wakes the RTX to read something. `computerctl check` tests that, value by value (on battery, RTX asleep).
+- Full-speed fans only work in Custom mode on this model, so the switch goes there and back again.
+- It also has the camera switch, RTX HDMI audio, the keyboard filter and the Lenovo keys, which used to be steps of their
+  own. `computerctl transfer` (the step runs it) moves them over with their settings.
+- The step removes the hand-installed Lenovo Vantage (`vantaged`, `/usr/lib/vantage`) and its GPU patch. A backup is in
+  `/var/lib/computer-manager/`.
+
+<a id="legion-services"></a>
+### Power, audio and GPU automation (Legion only)
+
+Part of the app, not services of their own: one root service and one service in your session do all of this. Change the settings on the
+**Automation** page, or in `/etc/computer-manager/automation.conf` and `~/.config/computer-manager/legion-session.conf`; updates don't
+touch those files. The drive repair script is in `tools/legion/`, with `__NTFS_UUID__` as a placeholder that Computer Manager
 fills in.
 
-| File | Where it goes | What it does |
+| Part | Where it runs | What it does |
 |---|---|---|
-| `power.py` (was `legion-system`) | inside `computer-manager.service`; switch: **Power automation** | Wakes the RTX, sets CPU speed caps and fans per Fn+Q mode (red: the firmware's curve, full speed while the CPU or GPU is at 80 °C or more until both are back at 75 °C), holds the CPU's long-term power cap at 125 W in red on the charger (`RED_PL1`; the replacement motherboard's controller sets 80 W), keeps power-profiles-daemon in step, runs nvidia-powerd only on the charger. Also turns the RTX's HDMI audio on and off with displays plugged into the RTX (`HDMI_AUTO`, signalled by a udev rule), and leaves the fans alone while Computer Manager holds them at full speed |
-| also `power.py` (was `legion-power`) | inside `computer-manager.service` | Battery vs charger tuning; stops GPU-polling user services (nvstats) on battery |
+| `power.py` | inside `computer-manager.service`; switch: **Power automation** | Wakes the RTX, sets CPU speed caps and fans per Fn+Q mode (red: the firmware's curve, full speed while the CPU or GPU is at 80 °C or more until both are back at 75 °C), holds the CPU's long-term power cap at 125 W in red on the charger (`RED_PL1`; the replacement motherboard's controller sets 80 W), keeps power-profiles-daemon in step, runs nvidia-powerd only on the charger. Also turns the RTX's HDMI audio on and off with displays plugged into the RTX (`HDMI_AUTO`, signalled by a udev rule), and leaves the fans alone while Computer Manager holds them at full speed |
+| also `power.py` | inside `computer-manager.service` | Battery vs charger tuning; stops GPU-polling user services (nvstats) on battery |
 | `legion.conf`, `90-computer-manager-legion.hook` | `/etc/modules-load.d`, `/usr/share/libalpm/hooks` | Loads the `legion_laptop` module at boot, and again after a driver update |
 | `legion-session` | run by `computer-manager-session`; switch: **Session automation** | Headset switching (Bluetooth, USB dock, HDMI), call mode, speaker wake, weekly update reminder, repairs its own audio configs, restarts Steam on the right GPU when the charger is plugged in or out (`STEAM_WATCH`), runs `gpu-app --auto` when a game or emulator is installed (`MENU_WATCH`) |
-| `keyboard-light` | run by `computer-manager-session`; switch: **Lighting effects** | The keyboard's colors and effects, straight over USB; it replaced keyfx and OpenRGB. Looks: `~/.config/computer-manager/keyboard.toml` |
+| `keyboard-light` | run by `computer-manager-session`; switch: **Lighting effects** | The keyboard's colors and effects, straight over USB. Looks: `~/.config/computer-manager/keyboard.toml` |
 | `gpu-run`, `game-gpu`, `steam-gpu`, `gpu-app` | links in `~/.local/bin` | Start an app on the RTX on the charger, Intel on battery (`gpu-run --which` shows which); `game-gpu` and `steam-gpu` also turn MangoHud on, for games only |
 | `ntfs-autofix.sh` | `/usr/local/sbin` | Repairs a dirty NTFS data drive at boot so it still mounts (`--install` sets up its boot service) |
 
@@ -318,21 +332,6 @@ journalctl --user -u computer-manager-session -n 10
 
 To check Computer Manager's results by hand, `bash ~/.local/src/computer-manager/tools/legion-report > ~/legion-report.txt`
 collects the facts behind each step without changing anything (your username is replaced with `<you>`).
-
-<a id="computer-manager"></a>
-### Computer Manager (the Lenovo Vantage replacement)
-
-The app this guide belongs to (called Laptop Control until 1.0.0, when Checkup became part of it): a root service
-(`computer-manager.service`), an app, a panel widget, and `computerctl` in the terminal. It sets the power mode, full-speed fans, charge limit,
-rapid charging, USB charging, display overdrive, Fn lock, Windows key lock, touchpad and graphics mode. CPU speed
-per mode is on its Automation page, power limits, fan curve and RTX clocks on its Tuning page.
-
-- It never wakes the RTX to read something. `computerctl check` tests that, value by value (on battery, RTX asleep).
-- Full-speed fans only work in Custom mode on this model, so the switch goes there and back again.
-- It also has the camera switch, RTX HDMI audio, the keyboard filter and the Lenovo keys, which used to be steps of their
-  own. `computerctl transfer` (the step runs it) moves them over with their settings.
-- The step removes the hand-installed Lenovo Vantage (`vantaged`, `/usr/lib/vantage`) and its GPU patch. A backup is in
-  `/var/lib/computer-manager/`.
 
 ## Camera
 
@@ -435,7 +434,7 @@ the side is flipped, until you turn it back on. It replaced the separate Webcam 
 <a id="hybrid-gpu"></a>
 ### Which graphics card a game uses (GPU mode: Auto)
 
-The Intel graphics drives the screen. The [custom services](#legion-services) decide when the RTX is used:
+The Intel graphics drives the screen. [Computer Manager](#legion-services) decides when the RTX is used:
 **on the charger, games go to the RTX; on battery, everything stays on Intel** (so the RTX can power down).
 - **Steam** always starts through `steam-gpu`, so Proton and other Vulkan games follow that rule by
   themselves. `legion-session` restarts Steam when you plug the charger in or out.

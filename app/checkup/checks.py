@@ -583,7 +583,7 @@ def c_speakers(ctx):
     return Result(OK, "The kernel runs the speaker amplifiers by itself.")
 
 
-# ---------------------------------------------------------------- custom Legion services
+# ---------------------------------------------------------------- power, audio and GPU automation (Legion)
 
 LEGION_BUNDLE = "tools/legion"
 TEST_ROOT = os.environ.get("CHECKUP_TEST_ROOT", "")   # tests only: where "/" files live
@@ -642,7 +642,7 @@ def c_legion_services(ctx):
         return None
     manifest, files = legion_bundle_state(ctx)
     if manifest is None:
-        return Result(SKIP, "The Legion services bundle isn't available (update ~/.local/src/computer-manager).")
+        return Result(SKIP, "The bundle for the power, audio and GPU automation isn't available (update ~/.local/src/computer-manager).")
     bundle = _bundle_dir()
     missing = [e for e, s in files if s == "missing"]
     changed = [e for e, s in files if s == "changed"]
@@ -688,7 +688,7 @@ def c_legion_services(ctx):
 
         note = f" {len(changed)} other file(s) were edited on this laptop and are left alone." if changed else ""
         return Result(FAIL, _cap("; ".join(problems)) + "." + note,
-                      Fix("Restored the custom Legion services", script, python=stage_files if missing else None,
+                      Fix("Restored the power, audio and GPU automation", script, python=stage_files if missing else None,
                           after="Restart so the power and audio services start cleanly."))
 
     if changed:
@@ -701,7 +701,7 @@ def c_legion_services(ctx):
 
         return Result(WARN, f"Edited on this laptop since the repo copy: {names}. "
                             "Save them to the repo so a reinstall gets these versions.",
-                      Fix("Saved this laptop's Legion services to the repo", [], python=save_to_repo,
+                      Fix("Saved this laptop's power, audio and GPU automation files to the repo", [], python=save_to_repo,
                           preview="Personal details (your username, drive ID) are replaced with placeholders before saving."))
     return Result(OK, f"All {len(files)} custom Legion files are installed, match the repo, and their services are on.")
 
@@ -826,7 +826,7 @@ CHECKS = [
     Check("nordvpn", "NordVPN ready", "nordvpn", c_nordvpn),
     Check("er-save-manager", "Elden Ring Save Manager updates itself", "elden-ring", c_er_save_manager),
     Check("speakers", "Speaker amplifiers", "speakers", c_speakers),
-    Check("legion-services", "Legion services (power, audio, GPU)", "legion-services", c_legion_services),
+    Check("legion-services", "Power, audio and GPU automation", "legion-services", c_legion_services),
     Check("patched-aur", "AUR packages you fixed yourself", "updates-and-packages", c_patched_aur),
     Check("extras", "Apps and settings found on this laptop", "also-set-up-on-this-laptop-found-by-computer-manager", c_extras),
     Check("dns", "Internet name lookups", "dns", c_dns),
