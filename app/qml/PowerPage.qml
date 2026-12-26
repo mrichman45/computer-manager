@@ -8,6 +8,11 @@ Sheet {
     widest: 820
     readonly property var b: app.st.battery_details || ({})
     Card {
+        title: "No battery found"
+        visible: !app.hasBattery
+        note: "This is a laptop, but Linux sees no battery in it: it's been taken out, or it's broken. The battery's settings come back by themselves when there is one."
+    }
+    Card {
         title: "Battery health"
         visible: !!page.b.full
         Rectangle {
@@ -32,6 +37,7 @@ Sheet {
     }
     Card {
         title: "At a glance"
+        visible: app.hasBattery
         Reading { name: "Charge"; value: (app.battery.percent || 0) + "%" + (app.battery.state ? ", " + app.battery.state.toLowerCase() : "") }
         Reading { name: "Time"; value: app.timeLeft; visible: app.timeLeft !== "" }
         Reading { name: "Capacity left"; value: (app.battery.health || "–") + "% of new"; visible: !!app.battery.health }

@@ -38,7 +38,8 @@ Widgets, Computer Manager. Keep the clone where it is: the app updates itself fr
 | Custom desktop, Gigabyte A520I AC, Ryzen 5 4600G | `desktop-4600g` | [guides/desktop-4600g.md](guides/desktop-4600g.md) |
 | Office desktop, ASRock B550M-ITX/ac, Ryzen 7 5700G | `office-5700g` | [guides/office-5700g.md](guides/office-5700g.md) |
 
-Computers are recognised by their hardware. [`machines.json`](machines.json) says which checks belong to which one, and each step of a guide
+Computers are recognised by their model, never by the processor alone, so another computer with the same chip doesn't get the wrong guide. Any other laptop
+or desktop works too: it's shown under its own name, with the general checks. [`machines.json`](machines.json) says which checks belong to which one, and each step of a guide
 is a small script in [`steps/`](steps/) with a test and a fix. The app reads them from the clone, so an edit there counts straight away.
 
 - **Every command is shown before it runs.** You enter your password once; then one small helper (`checkup-root`) runs the rest, so a long
@@ -184,6 +185,11 @@ as they are. To see whether the keyboard answers: `/usr/lib/computer-manager/leg
 set to `launcher` opens Computer Manager.
 
 The commands and the table of lights come from OpenRGB (GPL-2.0-or-later) and were checked against LenovoLegionToolkit.
+
+## Laptop or desktop
+
+The program works this out by itself on any computer: a built-in battery makes it a laptop (under any name Linux gives it; a mouse's or headset's battery
+doesn't count), and without one it goes by the kind of case the maker stored in the BIOS. Desktops don't get the battery page.
 
 ## Battery calibration
 

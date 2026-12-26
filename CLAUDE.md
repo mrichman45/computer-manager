@@ -86,6 +86,9 @@ below were written before that: the app, paths, units and commands in them have 
   fewer from 80 °C). Only while draining and unplugged; `auto` in the state file, on unless switched off.
 - 1.1.2: the owner's `cpustat` fish function built in, with the battery: `app/cpustat.py` (`computerctl cpustat`, every second) and `LiveCard.qml` (Power, Diagnostics).
   While calibrating, computerctld keeps a point a minute (`trace` in the state file, thinned past 600) for the graph.
+- 1.1.3: any laptop or desktop: `hw.batteries()` (every system battery, not only BAT*; peripherals have scope Device or hang off USB/Bluetooth/HID), `Laptop.kind()` (battery,
+  else SMBIOS chassis type), `Laptop.names()` (maker + model, the mainboard for computers built from parts; JUNK filters what makers leave in). `machine.detect()` goes by model or
+  mainboard only: until then the processor alone was enough, and the Legion's entry was `i9-`, so any i9 computer would have got its fixes. Same processor = only offered (`maybe`).
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

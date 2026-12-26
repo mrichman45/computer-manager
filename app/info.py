@@ -72,7 +72,7 @@ def drives():
 
 
 def battery():
-    for d in sorted(glob.glob(f"{hw.SYS}/class/power_supply/BAT*")):
+    for d in hw.batteries():
         volt = num(f"{d}/voltage_min_design") or num(f"{d}/voltage_now") or 0
 
         def wh(what):
@@ -105,7 +105,7 @@ def device(laptop=None):
         size, model = num(f"{b}/size"), (hw.rd_safe(f"{b}/device/model") or "").strip()
         if size and model and not os.path.exists(f"{b}/partition") and num(f"{b}/removable") != 1:
             disks.append(f"{model} ({size * 512 / 1e12:.1f} TB)" if size * 512 >= 1e12 else f"{model} ({size * 512 / 1e9:.0f} GB)")
-    rows = [("Model", m["name"]), ("Machine type", m["type"]), ("Serial number", hw.rd_safe(f"{d}/product_serial")),
+    rows = [("Model", m["name"]), ("Kind", m["kind"].capitalize()), ("Machine type", m["type"]), ("Serial number", hw.rd_safe(f"{d}/product_serial")),
             ("BIOS version", m["bios"]), ("BIOS date", hw.rd_safe(f"{d}/bios_date")),
             ("Processor", re.sub(r"\((R|TM)\)", "", name[1]) if name else ""), ("Memory", f"{memory()['total'] / 2**30:.1f} GB usable"),
             ("Drives", ", ".join(disks)), ("Computer name", platform.node()), ("System", osname[1] if osname else ""), ("Kernel", platform.release())]

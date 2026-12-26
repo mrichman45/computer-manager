@@ -93,6 +93,71 @@ class Base(unittest.TestCase):
         self.assertEqual(self.set(key, value), {"ok": True})
 
 
+class AnyComputer(unittest.TestCase):
+    """What different makers really leave in their BIOS, roughly"""
+    def setUp(self):
+        shutil.rmtree(f"{TMP}/sys", ignore_errors=True)
+
+    def box(self, chassis, battery=None, scope=None, **dmi):
+        self.setUp()
+        for k, v in dict(dmi, chassis_type=chassis).items(): put(f"{SYS}/class/dmi/id/{k}", v)
+        if battery:
+            put(f"{SYS}/class/power_supply/{battery}/type", "Battery"); put(f"{SYS}/class/power_supply/{battery}/capacity", 50)
+            if scope: put(f"{SYS}/class/power_supply/{battery}/scope", scope)
+        m = hw.Laptop().model()
+        return m["name"], m["kind"]
+
+    def test_names_and_kinds(self):
+        b = self.box
+        self.assertEqual(b(10, "BAT0", sys_vendor="LENOVO", product_name="83HD", product_version="Lenovo V14 G5 IRL"), ("Lenovo V14 G5 IRL", "laptop"))
+        self.assertEqual(b(10, "BAT1", sys_vendor="HP", product_name="HP Laptop 17-cn0xxx", product_version="Type1ProductConfigId"), ("HP Laptop 17-cn0xxx", "laptop"))
+        self.assertEqual(b(10, "BAT0", sys_vendor="Dell Inc.", product_name="XPS 13 9310", product_version=""), ("Dell XPS 13 9310", "laptop"))
+        self.assertEqual(b(10, "CMB0", sys_vendor="FUJITSU CLIENT COMPUTING LIMITED", product_name="LIFEBOOK U7411"), ("Fujitsu LIFEBOOK U7411", "laptop"))
+        self.assertEqual(b(10, "BATT", sys_vendor="ASUSTeK COMPUTER INC.", product_name="ROG Zephyrus G14 GA401IV", product_version="1.0"), ("ASUS ROG Zephyrus G14 GA401IV", "laptop"))
+        self.assertEqual(b(3, sys_vendor="Dell Inc.", product_name="OptiPlex 7050"), ("Dell OptiPlex 7050", "desktop"))
+        self.assertEqual(b(3, sys_vendor="Gigabyte Technology Co., Ltd.", product_name="A520I AC", product_version="-CF", board_vendor="Gigabyte Technology Co., Ltd.", board_name="A520I AC"), ("Gigabyte A520I AC", "desktop"))
+        self.assertEqual(b(3, sys_vendor="To Be Filled By O.E.M.", product_name="To Be Filled By O.E.M.", board_vendor="ASRock", board_name="B550M-ITX/ac"), ("ASRock B550M-ITX/ac", "desktop"))
+        self.assertEqual(b(3, sys_vendor="System manufacturer", product_name="System Product Name", product_version="System Version", board_vendor="ASUSTeK COMPUTER INC.", board_name="PRIME B450M-A"), ("ASUS PRIME B450M-A", "desktop"))
+        self.assertEqual(b(1, sys_vendor="Default string", product_name="Default string"), ("This computer", "desktop"))
+        self.assertEqual(b(10, sys_vendor="Acme Widgets Inc.", product_name="Book 3"), ("Acme Widgets Book 3", "laptop"))              # its battery is out
+        self.assertEqual(b(3, "macsmc-battery", sys_vendor="Apple Inc.", product_name="Thing"), ("Apple Thing", "laptop"))              # a battery beats a wrong label
+
+    def test_other_batteries_dont_make_a_laptop(self):
+        self.assertEqual(self.box(3, "hidpp_battery_0", "Device", product_name="Box")[1], "desktop")
+        self.assertEqual(self.box(3, "ps-controller-battery-aa", "Device", product_name="Box")[1], "desktop")
+        self.box(3); real = f"{SYS}/devices/pci0000:00/usb1/1-2/0003:046D/power_supply/keyboard"
+        put(f"{real}/type", "Battery"); os.makedirs(f"{SYS}/class/power_supply"); os.symlink(real, f"{SYS}/class/power_supply/keyboard")      # old driver, no scope
+        self.assertEqual(hw.Laptop().kind(), "desktop")
+        put(f"{SYS}/class/power_supply/BAT0/type", "Battery"); put(f"{SYS}/class/power_supply/BAT0/present", 0)
+        self.assertEqual((hw.Laptop().kind(), hw.Laptop().battery()["percent"]), ("desktop", None))
+
+    def test_the_battery_everywhere(self):
+        import info
+        self.box(10, "CMB0"); b = f"{SYS}/class/power_supply/CMB0"
+        for n, v in dict(status="Discharging", energy_now=20000000, energy_full=40000000, energy_full_design=50000000).items(): put(f"{b}/{n}", v)
+        self.assertEqual((hw.Laptop().battery()["percent"], hw.Laptop().battery()["health"], info.battery()["percent"]), (50, 80, 50.0))
+
+    def test_guides_go_by_model(self):
+        from checkup import machine
+        real = machine.cpu_model
+        def who(cpu, **dmi):
+            self.box(10, **dmi); machine.cpu_model = lambda: cpu
+            m = machine.detect(); return m.id, m.maybe
+        try:
+            self.assertEqual(who("Intel(R) Core(TM) i9-13900HX", sys_vendor="LENOVO", product_name="82WQ", product_version="Legion Pro 7 16IRX8H"), ("legion-i9", ""))
+            self.assertEqual(who("Intel(R) Core(TM) i9-14900HX", sys_vendor="ASUSTeK COMPUTER INC.", product_name="ROG Strix"), ("unknown", "legion-i9"))
+            self.assertEqual(who("AMD Ryzen 7", sys_vendor="LENOVO", product_name="82JQ", product_version="Legion 5 15ACH6H"), ("unknown", ""))
+            self.assertEqual(who("13th Gen Intel(R) Core(TM) i7-13620H", sys_vendor="LENOVO", product_name="83HD", product_version="Lenovo V14 G5 IRL"), ("lenovo-i7", ""))
+            self.assertEqual(who("Intel(R) Core(TM) i7-10750H", sys_vendor="Micro-Star International Co., Ltd.", product_name="GF75 Thin 10SCXR"), ("msi-gf75", ""))
+            self.assertEqual(who("Intel(R) Celeron(R) N4120 CPU", sys_vendor="HP", product_name="HP Laptop 17-cn0xxx"), ("hp-17", ""))
+            self.assertEqual(who("AMD Ryzen 5 4600G", sys_vendor="Gigabyte Technology Co., Ltd.", product_name="A520I AC", board_name="A520I AC"), ("desktop-4600g", ""))
+            self.assertEqual(who("AMD Ryzen 7 5700G", sys_vendor="To Be Filled By O.E.M.", board_vendor="ASRock", board_name="B550M-ITX/ac"), ("office-5700g", ""))
+            self.assertEqual(who("AMD Ryzen 7 5700G", board_vendor="ASRock", board_name="B450 Pro4"), ("unknown", "office-5700g"))
+            m = machine.detect(); self.assertEqual((m.display, m.kind), ("ASRock B450 Pro4", "laptop")); self.assertEqual(m.checks, ["updates", "reboot", "dns"])
+        finally:
+            machine.cpu_model = real
+
+
 class Calibration(Base):
     def at(self, percent, charger, state=None):
         b = f"{SYS}/class/power_supply"
@@ -936,7 +1001,7 @@ class Msi(LegionBase):
 
     def test_status(self):
         st = cli.status()
-        self.assertEqual(st["laptop"], dict(name="MSI GF75 Thin 10SCXR", type="MS-17F4", bios="", legion=False))
+        self.assertEqual(st["laptop"], dict(name="MSI GF75 Thin 10SCXR", type="MS-17F4", bios="", legion=False, kind="laptop"))
         self.assertEqual((st["msi"], st["driver"], st["mode"], st["modes"]), (True, dict(legion=False, ideapad=False, msi=True), None,
                                                                               ["quiet", "balanced", "performance", "turbo"]))
         self.assertEqual({k for k, v in st["switches"].items() if v["available"]} - {"auto_close"}, {"charge_limit", "camera", "fan_full", "fn_left"})
@@ -944,7 +1009,7 @@ class Msi(LegionBase):
         self.assertFalse([p for p in self.reads if "gpu/realtime_temp" in p], "asleep, so there's nothing to ask")
         self.assertEqual(st["kbd_backlight"], dict(available=True, level=1, max=3)); self.assertNotIn("light", st)
         rc, out = self.run_cli()
-        self.assertEqual(rc, 0); self.assertIn("MSI GF75 Thin 10SCXR (MS-17F4", out); self.assertIn("NVIDIA", out)
+        self.assertEqual(rc, 0); self.assertIn("MSI GF75 Thin 10SCXR (laptop, MS-17F4", out); self.assertIn("NVIDIA", out)
         for word in ("RTX", "Legion", "Lenovo", "not offered"):
             self.assertNotIn(word, out)
 

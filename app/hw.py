@@ -5,7 +5,7 @@ Everything goes by which files exist, so other Lenovo laptops (such as the V14 G
 Rule: never wake the RTX to read something. Every read goes through rd(), which refuses anything of the graphics
 card's except the three values the kernel answers from its own memory (RTX_SAFE), and anything NVIDIA. The write-only
 notify_dgpu file, which does wake the card, is only used by power.py, when the card is missing at boot and after sleep."""
-import glob, json, os, subprocess, time
+import glob, json, os, re, subprocess, time
 
 SYS = os.environ.get("COMPUTER_MANAGER_SYS", "/sys")
 RTX_SAFE = ("vendor", "class", "power/runtime_status")
@@ -90,6 +90,31 @@ def number(text):
         return int(text)
     except (TypeError, ValueError):
         return None
+
+
+# What the maker writes into the BIOS when it has nothing to say
+JUNK = re.compile(r"^(|n/?a|none|unknown|invalid|not (specified|applicable|available)|default string|to be filled.*|system (product name|version|manufacturer|name)|type1.*|"
+                  r"o\.?e\.?m\.?|product name|(rev|ver)?[:. ]*[x\d.]+|0+|\*+|all series|standard|chassis.*)$", re.I)
+MAKERS = {"lenovo": "Lenovo", "hewlett": "HP", "hp": "HP", "dell": "Dell", "asus": "ASUS", "acer": "Acer", "micro-star": "MSI", "gigabyte": "Gigabyte",
+          "asrock": "ASRock", "samsung": "Samsung", "razer": "Razer", "framework": "Framework", "apple": "Apple", "microsoft": "Microsoft", "toshiba": "Toshiba",
+          "fujitsu": "Fujitsu", "huawei": "Huawei", "lg electronics": "LG", "intel": "Intel", "qemu": "QEMU"}
+# The SMBIOS chassis types: what kind of box the maker says it is
+PORTABLE = {8, 9, 10, 11, 14, 30, 31, 32}                    # portable, laptop, notebook, handheld, sub-notebook, tablet, convertible, detachable
+STATIONARY = {3, 4, 5, 6, 7, 13, 15, 16, 17, 23, 24, 25, 28, 29, 33, 34, 35, 36}
+
+
+def batteries():
+    """The computer's own batteries, whatever their names (BAT0, BAT1, CMB0, macsmc-battery...). A mouse, pen, gamepad or headset has
+    one too: Linux gives those the scope "Device", or they hang off USB or Bluetooth. A backup power supply isn't a battery to Linux."""
+    out = []
+    for d in sorted(glob.glob(f"{SYS}/class/power_supply/*")):
+        if rd_safe(f"{d}/type") != "Battery" or rd_safe(f"{d}/scope") == "Device" or rd_safe(f"{d}/present") == "0":
+            continue
+        where = os.path.realpath(d).lower()
+        if not re.match(r"(bat|cmb)[a-z]*\d*$", os.path.basename(d), re.I) and re.search(r"/usb\d|bluetooth|/uhid|hid", where[len(os.path.realpath(SYS)):]):
+            continue
+        out.append(d)
+    return sorted(out, key=lambda d: (not os.path.basename(d).startswith("BAT"), d))
 
 
 class Laptop:
@@ -492,11 +517,12 @@ class Laptop:
 
     def battery(self):
         out = {"percent": None, "state": None, "charger": None, "watts": None, "health": None}
+        own = batteries()[:1]
         for d in sorted(glob.glob(f"{SYS}/class/power_supply/*")):
             kind = rd_safe(f"{d}/type")
             if kind == "Mains":
                 out["charger"] = bool(out["charger"]) or rd_safe(f"{d}/online") == "1"
-            elif kind == "Battery" and os.path.basename(d).startswith("BAT") and out["percent"] is None:
+            elif kind == "Battery" and d in own and out["percent"] is None:
                 out["percent"], out["state"] = number(rd_safe(f"{d}/capacity")), rd_safe(f"{d}/status")
                 w = number(rd_safe(f"{d}/power_now"))
                 out["watts"] = round(w / 1e6, 1) if w is not None else None
@@ -507,13 +533,35 @@ class Laptop:
                         break
         return out
 
+    def kind(self):
+        """"laptop" or "desktop". A battery settles it; without one, what the maker wrote down (a laptop's battery can be out or dead)."""
+        return "laptop" if batteries() or number(rd_safe(f"{SYS}/class/dmi/id/chassis_type")) in PORTABLE else "desktop"
+
     def model(self):
+        return dict(self.names(), kind=self.kind())
+
+    def names(self):
         d = f"{SYS}/class/dmi/id"
+        def say(f):
+            v = " ".join((rd_safe(f"{d}/{f}") or "").split())
+            return "" if JUNK.match(v) else v
+        def maker(f):
+            v = say(f)
+            known = next((m for k, m in MAKERS.items() if v.lower().startswith(k)), None)
+            return known or re.sub(r"[ ,]+(inc|corp|corporation|co|ltd|limited|gmbh|llc|computer|technology|international)\b.*$", "", v, flags=re.I)
+        def full(who, what):
+            return what if what.lower().startswith(who.lower()) else f"{who} {what}".strip()
         if self.is_msi():                                       # its product_version is only "REV:1.0"
             return {"name": f"MSI {rd_safe(f'{d}/product_name') or ''}".strip(), "type": rd_safe(f"{d}/board_name") or "",
                     "bios": rd_safe(f"{d}/bios_version") or "", "legion": False}
-        return {"name": rd_safe(f"{d}/product_version") or "", "type": rd_safe(f"{d}/product_name") or "",
-                "bios": rd_safe(f"{d}/bios_version") or "", "legion": self.is_legion()}
+        bios, who = rd_safe(f"{d}/bios_version") or "", maker("sys_vendor")
+        if who in ("Lenovo", "") and say("product_version"):    # Lenovo's product_name is only the machine type
+            return {"name": say("product_version"), "type": say("product_name"), "bios": bios, "legion": self.is_legion()}
+        if say("product_name"):
+            return {"name": full(who, say("product_name")), "type": say("board_name"), "bios": bios, "legion": self.is_legion()}
+        if say("board_name"):                                    # built from parts: the mainboard is its name
+            return {"name": full(maker("board_vendor"), say("board_name")), "type": "", "bios": bios, "legion": False}
+        return {"name": "This computer", "type": "", "bios": bios, "legion": False}
 
     def read_files(self):
         """Every driver file the service reads, for `computerctl check`."""

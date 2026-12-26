@@ -131,7 +131,8 @@ class Engine:
     # ---------- this computer ----------
     def about(self):
         m = self.machine
-        return {"id": m.id, "label": m.label, "name": m.name, "display": m.display, "how": m.detected_by, "chosen": bool(self.cfg.get("machine"))}
+        return {"id": m.id, "label": m.label, "name": m.name, "display": m.display, "how": m.detected_by, "kind": m.kind, "cpu": re.sub(r"\((R|TM)\)", "", m.cpu),
+                "maybe": {"id": m.maybe, "label": profiles()[m.maybe]["label"]} if m.maybe else None, "chosen": bool(self.cfg.get("machine"))}
 
     def check_work(self):
         """Look for things the guide doesn't cover yet, then run every check. The password is asked by the first one that needs it."""

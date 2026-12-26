@@ -89,7 +89,7 @@ for t in ("Label", "Button", "ToolButton", "ProgressBar", "ItemDelegate"):
 
 STATUS = {
     "service": "running", "version": "0.9.0", "vantage": False,
-    "laptop": {"name": "Legion Pro 7 16IRX8H", "type": "82WQ", "bios": "KWCN54WW", "legion": True},
+    "laptop": {"name": "Legion Pro 7 16IRX8H", "type": "82WQ", "bios": "KWCN54WW", "legion": True, "kind": "laptop"},
     "driver": {"legion": True, "ideapad": True}, "mode": "balanced", "modes": ["quiet", "balanced", "performance", "custom"],
     "switches": dict({k: {"available": True, "on": k in ("charge_limit", "overdrive", "touchpad")} for k in (
         "charge_limit", "rapid_charge", "overdrive", "fn_lock", "win_lock", "touchpad", "usb_charging")},
@@ -153,7 +153,7 @@ TUNING = {"ok": True, "available": True, "custom": True, "rtx_awake": False, "cp
               ("cpu_temp", 75, 100, "°C", 100, ""), ("gpu_base", 60, 150, "W", None, ""), ("gpu_boost", 0, 25, "W", None, ""), ("gpu_temp", 70, 87, "°C", None, ""))},
           "curve": {"available": True, "now": [1, 1, 2, 3, 4, 6, 7, 8, 10, 10], "normal": list(range(1, 11)), "low": [1, 1, 1, 1, 1, 1, 1, 3, 6, 8], "rpm": [1600, 2000, 2400, 2800, 3200, 3600, 4000, 4400, 4900, 5400], "problem": ""},
           "clocks": {"high": {"core": 300, "mem": 1500}}}
-DESKTOP = dict(V14, calibration=None, laptop={"name": "Gigabyte A520I AC", "type": "Default string", "bios": "F16", "legion": False}, driver={"legion": False, "ideapad": False}, mode=None, modes=[],
+DESKTOP = dict(V14, calibration=None, laptop={"name": "Gigabyte A520I AC", "type": "Default string", "bios": "F16", "legion": False, "kind": "desktop"}, driver={"legion": False, "ideapad": False}, mode=None, modes=[],
                battery={"percent": None, "state": None, "charger": None, "watts": None, "health": None}, battery_details=None, sensors={"cpu_temp": 44, "gpu_temp": None, "fans": []},
                switches=dict(off, power_limits={"available": False, "on": None}, auto_close={"available": True, "on": False}))
 DOWN = {"service": "not running", "ok": False, "error": "the service isn't running: sudo systemctl enable --now computer-manager.service"}
@@ -206,7 +206,7 @@ class Harness(QObject):
                 return json.dumps({"ok": True, "plan": {"number": 7, "title": "x", "count": len(q.get("ids", [])), "commands": ["sudo pacman -Syu --needed vlc", "systemctl --user enable --now speakers"], "edits": ["Fish greeting: added"],
                                                         "dangers": ["Updates: restart afterwards"], "after": ["Restart."], "previews": [], "password": True}})
             if q["ask"] == "state":
-                out = {"ok": True, "machine": {"id": "legion-i9", "label": "Lenovo Legion i9", "name": "", "display": "Lenovo Legion i9", "how": "processor", "chosen": False},
+                out = {"ok": True, "machine": {"id": "legion-i9", "label": "Lenovo Legion i9", "name": "", "display": "Lenovo Legion i9", "how": "model", "kind": "laptop", "cpu": "Intel Core i9-13900HX", "maybe": None, "chosen": False, **getattr(self, "machine", {})},
                        "job": getattr(self, "job", JOBS["check"]), "rev": 3, "checked": 1798000000, "test": TEST, "admin": False, "log_end": 2}
                 if q["log"] < 2:
                     out.update(log=["$ pacman -Q", "ok"][q["log"]:], log_from=q["log"])
@@ -366,6 +366,9 @@ def run(path, status, pages, prefix):
         root.close(); settle(400); win.grabWindow().save(os.path.join(SHOTS, "app-closing.png"))
         if not root.property("visible") or {"ask": "quit"} in h.engine:
             warnings.append("closing while fixes are applied didn't ask first")
+        # a computer without a guide
+        h.machine = {"id": "unknown", "display": "ASUS ROG Strix G16", "label": "ASUS ROG Strix G16", "how": "", "maybe": {"id": "legion-i9", "label": "Lenovo Legion i9"}}
+        h.job = JOBS["check"]; settle(1500); win.grabWindow().save(os.path.join(SHOTS, "app-other-computer.png")); h.machine = {}
         # what was found: the search narrows the list, and a tick stays while it's out of sight
         h.job = JOBS["check"]; settle(1200)
         page = root.findChild(QObject, "setupPage")

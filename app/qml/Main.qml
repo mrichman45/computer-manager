@@ -49,6 +49,7 @@ QQC2.ApplicationWindow {
     readonly property var graphics: st.graphics || ({ available: false })
     readonly property var sensors: st.sensors || ({ fans: [] })
     readonly property var battery: st.battery || ({})
+    readonly property bool isLaptop: running && st.laptop.kind === "laptop"
     readonly property bool hasBattery: battery.percent !== null && battery.percent !== undefined
     readonly property var cpu: st.cpu || ({})
     readonly property var memory: st.memory || ({ used: 0, total: 0 })
@@ -155,7 +156,7 @@ QQC2.ApplicationWindow {
         { key: "home", label: "Home", icon: "go-home-symbolic", show: true, find: "" },
         { key: "performance", label: "Performance", icon: "speedometer", show: true, find: "power mode quiet balanced custom turbo fans full speed cooler boost graphics hybrid discrete rtx overdrive auto close cpu memory power limits" },
         { key: "tuning", label: "Tuning", icon: "configure", show: isLegion && !!st.driver && st.driver.legion === true, find: "overclock fan curve power limit watts pl1 pl2 tau temperature limit gpu clocks core memory tgp dynamic boost" },
-        { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: hasBattery || sw("charge_limit").available || sw("usb_charging").available, find: "battery calibration calibrate health cycles charge limit conservation rapid charging usb charging temperature" },
+        { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: hasBattery || isLaptop || sw("charge_limit").available || sw("usb_charging").available, find: "battery calibration calibrate health cycles charge limit conservation rapid charging usb charging temperature" },
         { key: "display", label: "Display", icon: "computer-laptop-symbolic", show: true, find: "screen refresh rate hz adaptive vrr g-sync overdrive" },
         { key: "sound", label: "Sound and camera", icon: "audio-volume-high-symbolic", show: sw("camera").available || sw("rtx_audio").available || sw("speaker_tuning").available, find: "webcam hdmi speaker tuning" },
         { key: "input", label: "Input", icon: "input-keyboard-symbolic", show: true, find: "fn lock windows key touchpad keyboard filter double letters lenovo keys caps lock num lock" },
@@ -257,7 +258,7 @@ QQC2.ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 48
                         QQC2.ToolButton {
-                            icon { name: "computer"; width: 26; height: 26; color: app.accent }
+                            icon { name: app.isLaptop ? "computer-laptop" : "computer"; width: 26; height: 26; color: app.accent }
                             Accessible.name: "Fold the sidebar"
                             background: Rectangle { radius: 8; color: parent.hovered ? "#26282e" : "transparent"; border.width: parent.visualFocus ? 2 : 0; border.color: app.accent }
                             onClicked: app.folded = !app.folded

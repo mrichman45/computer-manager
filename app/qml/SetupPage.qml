@@ -37,10 +37,12 @@ Sheet {
     Card {
         title: page.m.display || "Which computer is this?"
         note: page.known ? (page.m.name ? page.m.label + ". " : "") + (page.m.how ? "Recognised by its " + page.m.how.replace("your choice", "name on your list") + "." : "")
-              : page.m.id === "" ? "Looking…" : "There's no guide for this computer. General checks work; choose one from the list if it was missed."
+              : page.m.id === "" ? "Looking…" : (page.m.kind === "laptop" ? "A laptop" : "A desktop") + (page.m.cpu && page.m.cpu !== "unknown" ? " with " + page.m.cpu : "") + ". It has no guide of its own, so only the general checks run. "
+                + (page.m.maybe ? "It has the same processor as “" + page.m.maybe.label + "”; use that guide only if it really is that computer." : "Use Change if it's one of yours after all.")
         corner: RowLayout {
             Pill { text: "Change"; visible: page.m.id !== ""; enabled: !setup.busy; onClicked: page.choosing = !page.choosing }
         }
+        Pill { visible: !!page.m.maybe && !page.m.chosen; enabled: !setup.busy; text: page.m.maybe ? "It's the " + page.m.maybe.label : ""; onClicked: setup.act("machine", { id: page.m.maybe.id }) }
         RowLayout {
             visible: page.choosing
             Layout.fillWidth: true

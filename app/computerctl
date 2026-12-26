@@ -652,7 +652,8 @@ def show(st):
         print("Computer Manager:", st.get("error") or st.get("service"))
         return 1
     s, b, sw = st["sensors"], st["battery"], st["switches"]
-    print(f"{st['laptop']['name']} ({st['laptop']['type']}, BIOS {st['laptop']['bios']})")
+    m = st["laptop"]
+    print(f"{m['name']} ({', '.join(x for x in (m.get('kind'), m['type'], m['bios'] and 'BIOS ' + m['bios']) if x)})")
     if st["laptop"]["legion"] and not st["driver"]["legion"]:
         print("The Legion driver isn't loaded, so most settings are missing: sudo modprobe legion_laptop")
     print(f"{'Power mode':<24}{st['mode'] or '?'}")

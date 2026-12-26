@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import hw
+
 from .discover import merged_extras
 from .util import read, repo_dir
 
@@ -25,6 +27,8 @@ class Machine:
     extras: dict = field(default_factory=dict)   # things found on the laptop by the scan (discover.py)
     kernel: str = ""                             # the one kernel package this laptop should have
     steps: str = ""                              # folder of this laptop's guide steps, e.g. steps/legion-i9
+    kind: str = ""                               # laptop or desktop
+    maybe: str = ""                              # a profile with the same processor in another computer: only offered
     name: str = ""                               # your own name for it ("name" in machines.json, shared via GitHub)
 
     @property
@@ -74,13 +78,15 @@ def cpu_model():
 
 
 def product_name():
-    parts = [read(f"/sys/class/dmi/id/{f}").strip() for f in ("sys_vendor", "product_family", "product_name", "product_version")]
+    parts = [(hw.rd_safe(f"{hw.SYS}/class/dmi/id/{f}") or "").strip() for f in ("sys_vendor", "product_family", "product_name", "product_version", "board_vendor", "board_name")]
     return " ".join(p for p in parts if p) or "unknown"
 
 
 def detect(override=""):
-    """Returns a Machine; id 'unknown' means the app should ask which laptop this is."""
+    """Returns a Machine; id 'unknown' = a computer without a guide. The model decides: a processor alone never does, because other
+    computers have the same one, and the fixes of one computer can be wrong for another."""
     cpu, product = cpu_model(), product_name()
+    this = hw.Laptop().model()
     profs = profiles()
 
     def make(mid, how):
@@ -88,17 +94,17 @@ def detect(override=""):
         return Machine(mid, p.get("label", mid), cpu, product, list(p.get("checks", [])), how,
                        list(p.get("health", [])), dict(p.get("limits", {})), p.get("guide", "guides/README.md"),
                        merged_extras(p.get("extras", {}), mid), p.get("kernel", ""),
-                       p.get("steps", ""), nicknames().get(mid, ""))
+                       p.get("steps", ""), this["kind"], "", nicknames().get(mid, ""))
+
+    def other(how, maybe=""):
+        return Machine("unknown", this["name"], cpu, product, ["updates", "reboot", "dns"], how, kind=this["kind"], maybe=maybe)
 
     if override == "none":   # "none of these": general checks only
-        return Machine("unknown", "Other computer", cpu, product, ["updates", "reboot", "dns"], "your choice")
+        return other("your choice")
     # Laptops are recognised by hardware only, so no names need to be stored in the repo.
     if override in profs:
         return make(override, "your choice")
     for mid, p in profs.items():
-        if any(h.lower() in cpu.lower() for h in p.get("cpu", [])):
-            return make(mid, "processor")
-    for mid, p in profs.items():
         if any(h.lower() in product.lower() for h in p.get("product", [])):
-            return make(mid, "laptop model")
-    return Machine("unknown", "Unrecognised computer", cpu, product, ["updates", "reboot", "dns"], "")
+            return make(mid, "model")
+    return other("", next((mid for mid, p in profs.items() if any(h.lower() in cpu.lower() for h in p.get("cpu", []))), ""))
