@@ -105,6 +105,8 @@ below were written before that: the app, paths, units and commands in them have 
   kde-inhibit stays: plasma-workspace depends on kde-cli-tools. Guide steps under `steps/` still use lspci and friends: they're the computers' files.
 - 1.2.1: a plan that fails says which step (`Engine.outcome()`): "Step N of M failed: ...", without the afterwards notes of steps that may not have run
   (the MSI's setup showed every step's notes run together under "it stopped with a problem", 2026-12-26). On success the notes are one to a line.
+- 1.2.2: the MSI and Legion gaming steps build `proton-ge-custom-bin` with `@aur`: CachyOS dropped GE-Proton from its repositories in 2026, so the one
+  pacman install of every step's packages failed with "target not found" (MSI, 2026-12-26). The owner chose the AUR over proton-cachyos only.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

@@ -10,5 +10,7 @@ check() {
 }
 
 apply() {
-sudo pacman -S --needed cachyos-gaming-meta cachyos-gaming-applications umu-launcher proton-ge-custom-bin
+sudo pacman -S --needed cachyos-gaming-meta cachyos-gaming-applications umu-launcher
+# GE-Proton left CachyOS's repositories in 2026: built from the AUR instead
+@aur proton-ge-custom-bin
 }
