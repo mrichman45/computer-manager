@@ -565,6 +565,79 @@ class LegionExtras(LegionBase):
         self.assertFalse(os.path.exists(f"{TMP}/systemctl.log"))
 
 
+class SteamShortcuts(unittest.TestCase):
+    """gpu-app --steam: the shortcuts Steam makes for single games start plain steam, without the RTX and MangoHud."""
+    LINK = "[Desktop Entry]\nName=%s\nExec=%s\nIcon=steam_icon_1\nType=Application\nCategories=Game;"
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.home)
+        self.menu, self.desk = f"{self.home}/.local/share/applications", f"{self.home}/Schreibtisch"
+        self.gpu = f"{self.home}/.local/bin/steam-gpu"
+        for d in (self.menu, self.desk, f"{self.home}/bin"):
+            os.makedirs(d)
+        put(self.gpu, "#!/bin/sh"); os.chmod(self.gpu, 0o755)
+        for tool, does in (("xdg-user-dir", f'echo "{self.desk}"'), ("notify-send", f'echo "$*" >> {self.home}/told'),
+                           ("kbuildsycoca6", f"echo x >> {self.home}/refreshed"), ("update-desktop-database", ":")):
+            put(f"{self.home}/bin/{tool}", "#!/bin/sh\n" + does); os.chmod(f"{self.home}/bin/{tool}", 0o755)
+
+    def run_it(self, *args):
+        return subprocess.run([f"{APP}/legion/gpu-app", *args], capture_output=True, text=True, timeout=30,
+                              env=dict(os.environ, HOME=self.home, PATH=f"{self.home}/bin:{os.environ['PATH']}"))
+
+    def exec_line(self, path):
+        return [l for l in get(path).splitlines() if l.startswith("Exec=")][0]
+
+    def test_shortcuts_go_through_steam_gpu(self):
+        a, b = f"{self.desk}/Some Game's & More.desktop", f"{self.menu}/Some Game's & More.desktop"
+        put(a, self.LINK % ("Some Game's & More", "steam steam://rungameid/41")); os.chmod(a, 0o755)
+        put(b, self.LINK % ("Some Game's & More", "/usr/bin/steam steam://rungameid/41"))
+        before, inode = get(a), os.stat(a).st_ino
+        self.assertEqual(self.run_it("--steam").returncode, 0)
+        for p in (a, b):
+            self.assertEqual(self.exec_line(p), f"Exec={self.gpu} steam://rungameid/41")
+        self.assertEqual(get(a), before.replace("Exec=steam ", f"Exec={self.gpu} "))      # nothing else changed
+        self.assertEqual((os.stat(a).st_ino, os.stat(a).st_mode & 0o777), (inode, 0o755))   # same icon, still allowed to run
+        self.assertEqual(get(f"{self.home}/told").count("Some Game's & More"), 1)            # one notice for both
+
+    def test_a_second_look_writes_nothing(self):
+        p = f"{self.menu}/G.desktop"; put(p, self.LINK % ("G", "steam steam://rungameid/41"))
+        self.run_it("--steam"); os.utime(p, (1, 1)); os.utime(self.menu, (1, 1))
+        for f in ("told", "refreshed"):
+            os.unlink(f"{self.home}/{f}")
+        self.run_it("--steam")
+        self.assertEqual((os.stat(p).st_mtime, os.stat(self.menu).st_mtime), (1, 1))         # or the watcher would never stop
+        self.assertFalse(os.path.exists(f"{self.home}/told") or os.path.exists(f"{self.home}/refreshed"))
+
+    def test_other_entries_are_left_alone(self):
+        others = {"Steam": "/usr/bin/steam %U", "Store": "steam steam://store", "Mine": "env A=1 steam steam://rungameid/41",
+                  "Fixed": f"{self.gpu} steam://rungameid/41", "Zoom": "zoom"}
+        for n, e in others.items():
+            put(f"{self.desk}/{n}.desktop", self.LINK % (n, e))
+        put(f"{self.desk}/notes.txt", "Exec=steam steam://rungameid/41")
+        self.run_it("--steam")
+        for n, e in others.items():
+            self.assertEqual(self.exec_line(f"{self.desk}/{n}.desktop"), "Exec=" + e)
+        self.assertEqual(get(f"{self.desk}/notes.txt"), "Exec=steam steam://rungameid/41")
+        self.assertFalse(os.path.exists(f"{self.home}/told"))
+
+    def test_auto_does_it_too_and_remove_undoes_it(self):
+        a, b = f"{self.desk}/G.desktop", f"{self.menu}/G.desktop"
+        for p in (a, b):
+            put(p, self.LINK % ("G", "steam steam://rungameid/41"))
+        self.run_it("--auto")
+        self.assertEqual({self.exec_line(p) for p in (a, b)}, {f"Exec={self.gpu} steam://rungameid/41"})
+        self.run_it("--remove", "G")                                                         # put back, not deleted
+        self.assertEqual({self.exec_line(p) for p in (a, b)}, {"Exec=steam steam://rungameid/41"})
+        self.run_it("--steam"); self.run_it("--auto")
+        self.assertEqual({self.exec_line(p) for p in (a, b)}, {"Exec=steam steam://rungameid/41"})
+
+    def test_nothing_without_steam_gpu(self):
+        os.unlink(self.gpu)
+        p = f"{self.desk}/G.desktop"; put(p, self.LINK % ("G", "steam steam://rungameid/41"))
+        self.run_it("--steam")
+        self.assertEqual(self.exec_line(p), "Exec=steam steam://rungameid/41")
+
+
 class LegionServices(LegionBase):
     """0.6.0: legion-system, legion-power, legion-session and the GPU tools move here from stability-tester."""
     def old_services(self, **edit):

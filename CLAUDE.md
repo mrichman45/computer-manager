@@ -77,6 +77,8 @@ below were written before that: the app, paths, units and commands in them have 
   `org.laptopcontrol.widget`, so it stays in the panel. `tests/old/` keeps the old names: SYS_CODE is a hash of the scripts as they were on the Legion.
 - 1.0.2: a search in "Found on this computer" (rows are hidden, not removed, so ticks stay). The scan asks the AUR which foreign packages it has:
   the owner's own programs (mousewright, scanwright, ...) were recorded as AUR apps, which would fail after a reinstall or fetch a stranger's package.
+- 1.0.3 (released with 1.1.4): `gpu-app --steam` rewrites the Exec line of shortcuts Steam makes (`steam steam://rungameid/N`), which skipped steam-gpu. legion-session's
+  menu_watch runs it when the desktop or `~/.local/share/applications` changes. It must not write when there's nothing to do: a write there triggers it again.
 - 1.1.0: battery calibration (`app/calibration.py`, Power page, `computerctl calibrate`), only with a built-in battery (status `calibration` is null without one).
   None of the drivers can discharge on command, so the owner unplugs and plugs in when a notice asks: charge, unplug, drain to 6%, plug, recharge. computerctld runs it
   every 10 s, keeps the step in `/var/lib/computer-manager/battery-calibration.json` (sleep and restarts only pause it), takes the charge limit off and always puts it
@@ -118,7 +120,7 @@ below were written before that: the app, paths, units and commands in them have 
 
 ## Not yet tested on the real laptops
 
-1.1.0's battery calibration: nothing yet; on each laptop whether full is noticed, the notices, `kde-inhibit`, and the charge limit coming back.
+1.1.3 on the Legion (2026-12-25): the owner started a calibration and says it works; no readings seen yet. Still open, on each laptop: whether full is noticed, the notices, `kde-inhibit`, and the charge limit coming back.
 
 1.0.0 on the Legion (2026-12-24): the upgrade, both services, every switch and the tuning settings came along (keyboard filter too), and the RTX sleeps on battery.
 Its firmware won't go to Performance on battery, so since 1.0.1 that's refused and greyed out (`blocked_modes()`). Open: Custom on battery, the password prompt from

@@ -440,6 +440,9 @@ The Intel graphics drives the screen. The [custom services](#legion-services) de
 - **Steam** always starts through `steam-gpu`, so Proton and other Vulkan games follow that rule by
   themselves. `legion-session` restarts Steam when you plug the charger in or out.
 - **Heroic, Eden and newly installed games** are routed the same way (`game-gpu`, `gpu-app`).
+- **Shortcuts Steam makes for a game** start plain `steam`, so a game opened that way while Steam was closed ran on Intel, without
+  MangoHud (2026-12-24). Computer Manager changes them (since 1.1.4) to `steam-gpu` by itself. A game is on Intel or the overlay is missing: quit
+  Steam (**Steam** → **Exit**) and start it again. `MANGOHUD=1` in `cat /proc/(pgrep -xo steam)/environ | tr '\0' '\n' | grep MANGOHUD` is right.
 - Anything else (an older OpenGL game, a launcher): start it with `gpu-run <program>`, or in Steam set
   **Properties** → **Launch Options** to `gpu-run %command%`.
 - `gpu-run --which` says which GPU it would use right now. To keep everything on Intel even on the
