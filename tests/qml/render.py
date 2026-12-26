@@ -111,10 +111,10 @@ STATUS["light"]["looks"][2]["keys"] = {"6d": "#ff0000", "43": "#ff0000", "6e": "
 for l in STATUS["light"]["looks"]:
     l.setdefault("keys", {})
 STATUS["switches"]["auto_close"] = {"available": True, "on": True}
-STATUS.update(cpu={"ghz": 1.53, "max_ghz": 5.4, "busy": 100, "total": 1000}, memory={"used": 9.6e9, "total": 33.2e9},
+STATUS.update(cpu={"cores": [900 + (i * 613) % 4400 for i in range(32)], "throttle": 12, "ghz": 1.53, "max_ghz": 5.4, "busy": 100, "total": 1000}, memory={"used": 9.6e9, "total": 33.2e9},
               drives=[{"where": "/run/media/me/Games", "disk": "nvme1n1", "model": "Samsung SSD 980 PRO 2TB", "used": 1.42e12, "total": 2.0e12},
                       {"where": "/", "disk": "nvme0n1", "model": "SAMSUNG MZVL21T0HCLR", "used": 0.93e12, "total": 1.0e12}],
-              battery_details={"now": 52.47, "full": 88.92, "design": 99.9, "cycles": 286, "chemistry": "Li-ion", "temp": 20, "watts": 31.2, "minutes": 102, "state": "Discharging"},
+              battery_details={"percent": 59.0, "now": 52.47, "full": 88.92, "design": 99.9, "cycles": 286, "chemistry": "Li-ion", "temp": 20, "watts": 31.2, "minutes": 102, "state": "Discharging"},
               macros={"when": "always", "running": True, "keys": {"7": {"events": [[29, 1, 0], [46, 1, 90], [46, 0, 60], [29, 0, 40]], "repeat": 2, "waits": True}}})
 BUSY = dict(STATUS, mode="custom", vantage=True, rtx="active", graphics={"available": True, "mode": "hybrid", "pending": "discrete"},
             sensors={"cpu_temp": 88, "gpu_temp": 74, "fans": [{"name": "Fan 1", "rpm": 7000}, {"name": "Fan 2", "rpm": 7100}]},
@@ -125,9 +125,10 @@ V14 = dict(STATUS, laptop={"name": "Lenovo V14 G5 IRL", "type": "83HD", "bios": 
            graphics={"available": False, "mode": None, "pending": None}, sensors={"cpu_temp": 47, "gpu_temp": None, "fans": []},
            switches={k: dict(v, available=k in ("charge_limit", "fn_lock", "usb_charging")) for k, v in STATUS["switches"].items()})
 del V14["light"], V14["macros"]
+TRACE = [[60 + i, 60, i] for i in range(40)] + [[100 - i * 0.45, 28.4, 40 + i] for i in range(60)]
 CAL = {"running": False, "auto": True, "steps": ["charge", "unplug", "drain", "plug", "recharge"], "last": {"when": 1798000000, "before": 90, "after": 89}}
 STATUS["calibration"] = CAL
-BATTERY = dict(STATUS, calibration=dict(CAL, running=True, step="drain", title="Running down to 6%", text="At 73%, about 2 h 35 min to go. This happens by itself, so the fans may be louder; you can use the laptop meanwhile. Keep the lid open, and save your work now and then. You'll get a notice when it's time to plug it in.", started=1798000000), blocked={"performance": "Performance needs the charger."}, battery={"percent": 73, "state": "Discharging", "charger": False, "watts": 14, "health": 89})
+BATTERY = dict(STATUS, calibration=dict(CAL, running=True, trace=TRACE, every=60, step="drain", title="Running down to 6%", text="At 73%, about 2 h 35 min to go. This happens by itself, so the fans may be louder; you can use the laptop meanwhile. Keep the lid open, and save your work now and then. You'll get a notice when it's time to plug it in.", started=1798000000), blocked={"performance": "Performance needs the charger."}, battery={"percent": 73, "state": "Discharging", "charger": False, "watts": 14, "health": 89})
 V14["switches"]["auto_close"] = {"available": True, "on": False}
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
@@ -325,11 +326,13 @@ def run(path, status, pages, prefix):
         if sent() != ["computerctl macro set 4 30:1:0,30:0:100,48:1:150,48:0:20 1 --json"]:
             warnings.append(f"recording sent {sent()}")
         # the charts, with five minutes to show
-        root.setProperty("history", [{"cpu": 50 + i % 40, "gpu": None if i < 60 else 45 + i % 7, "fan1": 2000 + 20 * i, "fan2": 1900 + 20 * i, "load": i % 100} for i in range(149)])
-        root.setProperty("page", "diagnostics"); settle(2500)
+        root.setProperty("history", [{"cpu": 50 + i % 40, "gpu": None if i < 60 else 45 + i % 7, "fan1": 2000 + 20 * i, "fan2": 1900 + 20 * i, "load": i % 100, "battery": 62 - i * 0.02} for i in range(149)])
+        root.setProperty("height", 1300); root.setProperty("page", "diagnostics"); settle(2500)
         shot = win.grabWindow(); shot.save(os.path.join(SHOTS, "app-diagnostics.png"))
-        if not any(shot.pixelColor(x, y).name() == "#8fb8ff" for x in range(500, 1100, 7) for y in range(200, 480)):
-            warnings.append("the temperature chart has no line")
+        for color, what in (("#8fb8ff", "temperature"), ("#34d399", "battery")):
+            if not any(shot.pixelColor(x, y).name() == color for x in range(500, 1100, 7) for y in range(200, 1200)):
+                warnings.append(f"the {what} chart has no line")
+        root.setProperty("height", 900)
         # tuning: a change waits for Apply, and Undo really shows the old state again
         root.setProperty("page", "tuning"); settle(400)
         use = seen("tune-cpu_short-use"); click(use); settle(300)
@@ -396,6 +399,9 @@ def run(path, status, pages, prefix):
         if "computerctl calibrate start --json" not in h.commands[n:]:
             warnings.append(f"calibrating ran {h.commands[n:]}")
         h.status = BATTERY; root.refresh() if hasattr(root, "refresh") else None; settle(2600); win.grabWindow().save(os.path.join(SHOTS, "app-calibrating.png"))
+        sheet = [i for i in all_items(root.contentItem()) if i.isVisible() and i.property("contentY") is not None and (i.property("contentHeight") or 0) > 1300]
+        for i in sheet: i.setProperty("contentY", i.property("contentHeight") - i.property("height"))
+        settle(500); win.grabWindow().save(os.path.join(SHOTS, "app-live.png"))
         root.setProperty("height", 900); settle(300)
         # search
         box = seen("search"); box.setProperty("text", "refresh rate"); QMetaObject.invokeMethod(box, "accepted"); settle(200)

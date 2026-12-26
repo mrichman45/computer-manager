@@ -84,6 +84,8 @@ below were written before that: the app, paths, units and commands in them have 
   sleep; the lid still works. 6% because KDE hibernates or shuts down at 5%.
   1.1.1: runs the battery down by itself (`Load`: SCHED_IDLE processes, one or two more or less every 10 s, aiming at capacity / 3.5 h, none added from 72 °C,
   fewer from 80 °C). Only while draining and unplugged; `auto` in the state file, on unless switched off.
+- 1.1.2: the owner's `cpustat` fish function built in, with the battery: `app/cpustat.py` (`computerctl cpustat`, every second) and `LiveCard.qml` (Power, Diagnostics).
+  While calibrating, computerctld keeps a point a minute (`trace` in the state file, thinned past 600) for the graph.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

@@ -5,6 +5,7 @@ import QtQuick.Controls.Basic as QQC2
 Sheet {
     title: "Device diagnostics"
     widest: 980
+    LiveCard { }
     Card {
         title: "Temperatures"
         note: "The last five minutes, while this window is open. A sleeping graphics card isn't woken to ask, so its line stops."

@@ -14,6 +14,7 @@ CHECK = 10                       # seconds
 EMPTY = 6                        # %: low enough for the meter, and above 5%, where KDE hibernates or shuts down by itself
 FULL = 99                        # %: some batteries never say 100
 NEARLY, STUCK = 90, 600          # some stop a little earlier: full if nothing has charged for this many seconds
+TRACE, TRACE_MAX = 60, 600       # the graph: seconds between points; with more points than that, every second one goes
 PATIENCE = 3 * 86400             # then the charge limit goes back on by itself
 HOURS = 3.5                      # how long running down from full should take: faster is hotter and gives the meter a worse reading
 WARM, HOT = 72, 80               # °C, processor: no more load above the first, less of it above the second
@@ -97,7 +98,8 @@ class Calibrator:
         out = {"running": self.running(), "steps": list(STEPS), "last": self.s.get("last"), "auto": self.auto()}
         if self.running():
             title, text = self.words(*b)
-            out.update(step=self.s["step"], title=title, text=text, started=self.s["started"])
+            t = self.s.get("trace") or {}
+            out.update(trace=t.get("points", []), every=t.get("every", TRACE), step=self.s["step"], title=title, text=text, started=self.s["started"])
         return out
 
     # ---------- start and stop ----------
@@ -212,8 +214,22 @@ class Calibrator:
             self.log(f"battery calibration: {step} at {percent}%")
             self.s["step"], self.still = step, None
             save(STATE, self.s)
+        self.record(percent)
         self.run_down(step == "drain" and not charger)
         self.tell()
+
+    def record(self, percent):
+        """One point a minute: [%, watts, minutes since the start]. The meter's own fractions make a smoother line than whole percents."""
+        b = info.battery() or {}
+        t = self.s.setdefault("trace", {"every": TRACE, "at": 0, "points": []})
+        if 0 <= time.time() - t["at"] < t["every"]:
+            return
+        fine = b.get("percent")
+        t["points"].append([fine if fine is not None and abs(fine - percent) < 3 else percent, b.get("watts"), round((time.time() - self.s["started"]) / 60)])
+        t["at"] = time.time()
+        if len(t["points"]) > TRACE_MAX:
+            t["points"], t["every"] = t["points"][::2], t["every"] * 2
+        save(STATE, self.s)
 
     def finish(self):
         after = self.hw.battery()["health"]

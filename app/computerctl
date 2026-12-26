@@ -51,6 +51,7 @@
   computerctl updated                                     you updated another way: tell the update reminders
   computerctl calibrate [start|stop]                      laptops: calibrate the battery (you unplug and plug in when asked)
   computerctl calibrate auto on|off                       run the battery down by itself once it's unplugged (normally on)
+  computerctl cpustat [once]                              live: temperature, fans, every core's clock, throttling and the battery going down
   computerctl charge-level 60|80                          MSI: where charging stops; also switches the limit on
   computerctl kbd-light 0..3                              MSI: the keyboard's light
   computerctl filter-ms 20..100                           Legion: how fast a repeat counts as a bounce (normally 45)
@@ -787,6 +788,9 @@ def main(argv):
         return change("graphics", a[1], as_json)
     if a[0] == "set" and len(a) == 3 and a[1] in NAMES and a[2] in ("on", "off"):
         return change(a[1], a[2] == "on", as_json)
+    if a in (["cpustat"], ["cpustat", "once"]):
+        import cpustat
+        return cpustat.main(ask, once=len(a) == 2)
     if a[0] == "calibrate":
         return calibrate(a[1:], as_json)
     if a[0] == "charge-level" and len(a) == 2 and a[1].isdigit():

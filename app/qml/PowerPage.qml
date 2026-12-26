@@ -144,4 +144,5 @@ Sheet {
             Pill { objectName: "calStop"; visible: cal.on; enabled: app.busy === ""; text: "Stop"; onClicked: app.change("calibration", "calibrate stop") }
         }
     }
+    LiveCard { visible: app.hasBattery }
 }

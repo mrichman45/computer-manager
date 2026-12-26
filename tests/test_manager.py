@@ -132,6 +132,31 @@ class Calibration(Base):
         self.ok("calibration", True); self.at(100, True, "Full"); self.at(99, False); self.assertGreater(n(), 0)
         self.ok("calibration", False); self.assertEqual(n(), 0)
 
+    def test_the_graph(self):
+        self.ok("calibration", True); c = self.s.calibrator
+        for i in range(5):
+            c.s["trace"]["at"] -= 60; self.at(80 + i, True)
+            self.at(80 + i, True)                                                                       # too soon for another point
+        points = self.s.status()["calibration"]["trace"]
+        self.assertEqual([p[0] for p in points], [79, 80, 81, 82, 83, 84])
+        c.s["trace"]["points"] = [[50, 1, i] for i in range(calibration.TRACE_MAX)]; c.s["trace"]["at"] = 0; self.at(85, True)
+        t = c.s["trace"]; self.assertEqual((t["every"], len(t["points"]), t["points"][-1][0]), (120, 301, 85))
+
+    def test_cpustat(self):
+        import cpustat
+        b = f"{SYS}/class/power_supply/BAT0"
+        for n, v in dict(energy_now=65160000, energy_full=90000000, power_now=28400000, status="Discharging").items(): put(f"{b}/{n}", v)
+        for i, v in enumerate((900000, 2500000, 5100000)): put(f"{SYS}/devices/system/cpu/cpu{i * 5}/cpufreq/scaling_cur_freq", v)
+        count = f"{SYS}/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count"; put(count, 40)
+        view = cpustat.View(lambda q: self.s.answer(json.dumps(q))); view.lines(); put(count, 43)
+        text = "\n".join(view.lines())
+        for part in ("CPU       51 °C", "1900 rpm, 2000 rpm", "average 2833 MHz, lowest 900, highest 5100", "   900  2500  5100", "43 since startup (+3", "72.4%", "65.16 of 90.0 Wh", "28.4 W out", "2 h 18 min until empty"):
+            self.assertIn(part, text)
+        self.assertNotIn("Calibration", text)
+        self.ok("calibration", True); self.at(100, True, "Full"); self.at(72, False); text = "\n".join(view.lines())
+        self.assertIn("step 3 of 5: Running down to 6%", text); self.assertIn("until 6%", text)
+        shutil.rmtree(b); self.assertNotIn("Battery", "\n".join(cpustat.View(lambda q: {}).lines()))
+
     def test_load_without_readings_stays_small(self):
         load = calibration.Load(); load.cores = 16
         for _ in range(9): load.adjust(None, 25, None)
@@ -1008,7 +1033,7 @@ class Info(LegionBase):
         super().tearDown()
 
     def test_cpu_and_memory(self):
-        self.assertEqual(info.cpu(), dict(ghz=1.53, max_ghz=5.4, busy=150, total=1000))
+        self.assertEqual(info.cpu(), dict(ghz=1.53, max_ghz=5.4, cores=[1530, 900], throttle=None, busy=150, total=1000))
         self.assertEqual(info.memory()["used"], 12000000 * 1024)
 
     def bat(self, **files):
@@ -1018,7 +1043,7 @@ class Info(LegionBase):
 
     def test_battery(self):
         b = self.bat(energy_now=52470000, energy_full=88920000, energy_full_design=99900000, cycle_count=286, technology="Li-ion", power_now=30000000, status="Discharging", temp=200)
-        self.assertEqual(b, dict(now=52.47, full=88.92, design=99.9, cycles=286, chemistry="Li-ion", temp=20, watts=30.0, minutes=105, state="Discharging"))
+        self.assertEqual(b, dict(percent=59.0, now=52.47, full=88.92, design=99.9, cycles=286, chemistry="Li-ion", temp=20, watts=30.0, minutes=105, state="Discharging"))
         self.assertEqual(self.bat(status="Charging")["minutes"], 73)
         self.assertEqual((self.bat(power_now=0, cycle_count=0)["minutes"], info.battery()["cycles"]), (None, None))
 

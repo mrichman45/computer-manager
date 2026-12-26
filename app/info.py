@@ -22,11 +22,12 @@ def num(path):
 def cpu():
     """Speed now and at most (GHz), and the busy and total counters: two readings give the load."""
     d = f"{hw.SYS}/devices/system/cpu"
-    now = [v for v in (num(p) for p in glob.glob(f"{d}/cpu[0-9]*/cpufreq/scaling_cur_freq")) if v]
     top = [v for v in (num(p) for p in glob.glob(f"{d}/cpu[0-9]*/cpufreq/cpuinfo_max_freq")) if v]
+    cores = sorted((int(re.search(r"cpu(\d+)/cpufreq", p)[1]), v) for p, v in ((p, num(p)) for p in glob.glob(f"{d}/cpu[0-9]*/cpufreq/scaling_cur_freq")) if v)
     f = [int(x) for x in (text(f"{PROC}/stat").splitlines() or [""])[0].split()[1:9]]
     total = sum(f)
-    return {"ghz": round(max(now) / 1e6, 2) if now else None, "max_ghz": round(max(top) / 1e6, 2) if top else None,
+    return {"ghz": round(max(v for _, v in cores) / 1e6, 2) if cores else None, "max_ghz": round(max(top) / 1e6, 2) if top else None,
+            "cores": [round(v / 1000) for _, v in cores], "throttle": num(f"{d}/cpu0/thermal_throttle/package_throttle_count"),
             "busy": total - f[3] - f[4] if len(f) == 8 else 0, "total": total}
 
 
@@ -88,7 +89,7 @@ def battery():
         if watts > 0.5 and now is not None:
             hours = now / watts if state == "Discharging" else (full - now) / watts if state == "Charging" and full else 0
             left = round(hours * 60) or None
-        return {"now": now, "full": full, "design": design, "cycles": cycles or None, "chemistry": hw.rd_safe(f"{d}/technology"),
+        return {"percent": round(100 * now / full, 1) if now is not None and full else num(f"{d}/capacity"), "now": now, "full": full, "design": design, "cycles": cycles or None, "chemistry": hw.rd_safe(f"{d}/technology"),
                 "temp": round(temp / 10) if temp else None, "watts": round(watts, 1), "minutes": left, "state": state}
     return None
 

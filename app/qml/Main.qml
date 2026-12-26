@@ -113,7 +113,7 @@ QQC2.ApplicationWindow {
         if (running) {
             var fans = sensors.fans || []
             history = history.concat([{ cpu: sensors.cpu_temp, gpu: sensors.gpu_temp, fan1: fans[0] ? fans[0].rpm : null, fan2: fans[1] ? fans[1].rpm : null,
-                                        load: old ? load * 100 : null }]).slice(-historyMax)
+                                        load: old ? load * 100 : null, battery: st.battery_details ? st.battery_details.percent : null }]).slice(-historyMax)
             if (!device.length) query("info", function (i) { if (i.ok) { app.device = i.device } })
         }
         tick++
@@ -165,7 +165,7 @@ QQC2.ApplicationWindow {
         { key: "test", label: "Stability test", icon: "system-run-symbolic", show: true, find: "checkup stress hardware processor memory ram graphics drives smart temperature" },
         { key: "guide", label: "Guide", icon: "help-contents-symbolic", show: true, find: "checkup fix log github sync notes how to" },
         { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history firmware bios computer manager laptop control version leftovers orphans cache" },
-        { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor fans chart" },
+        { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor fans chart cpustat live clock speed cores throttle battery watch" },
         { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-session headset services speed cap fan boost battery saving steam" },
         { key: "details", label: "Device details", icon: "help-about-symbolic", show: true, find: "serial number bios model processor memory kernel version" }
     ]

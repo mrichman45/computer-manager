@@ -196,6 +196,12 @@ unplug and plug in. Once it's unplugged it **runs down by itself** in about 3½ 
 off when the laptop gets hot. That can be switched off (`computerctl calibrate auto off`). The charge limit goes off meanwhile and comes back at the end, when you stop it, or after three days. Sleep, a restart or an empty
 battery only pause it. In a terminal: `computerctl calibrate [start|stop]`.
 
+## Watching it live
+
+The **Live** card (Power and Diagnostics pages) shows the battery going down with a graph, the watts, and what the processor does: temperature, fans, the
+clock speed of every core and how often heat slowed it down. During a calibration the graph covers all of it, also with the app closed meanwhile.
+`computerctl cpustat` is the same in a terminal, updated every second (`computerctl cpustat once` for a single reading).
+
 ## The old Lenovo Vantage
 
 Remove the hand-installed Lenovo Vantage and its GPU patch (`--dry-run` lists the files first; a backup goes to
