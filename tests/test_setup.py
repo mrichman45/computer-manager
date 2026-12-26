@@ -50,7 +50,7 @@ class Engine(Home):
         put(f"{repo}/steps/test/010-hello.sh", '# title: Hello file\n# default: on\n# after: Wave.\ncheck() {\n  [ -e $HOME/hello ] || { echo "no hello yet"; return 1; }\n}\n\napply() {\necho making it\ntouch $HOME/hello\n}\n')
         put(f"{repo}/steps/test/020-extra.sh", '# title: Extra\n# default: off\ncheck() {\n  false\n}\n\napply() {\nfalse\ntouch $HOME/never\n}\n')
         put(f"{repo}/.git/HEAD", "ref: refs/heads/main\n")
-        for tool in ("pkexec", "checkupdates", "systemctl", "flatpak", "stress-ng", "glmark2", "memtester", "smartctl", "nvidia-smi", "sbctl"):
+        for tool in ("pkexec", "checkupdates", "systemctl", "flatpak", "nvidia-smi", "sbctl"):
             self.fake(tool, "exit 1")
         self.addCleanup(self.ask, "quit")
 
@@ -153,7 +153,6 @@ print(json.dumps([sorted(f.id for f in d.scan(N(checks=[]), {{}})), asked]))
         self.assertTrue(g["shared"]); self.assertEqual(g["path"], f"{self.repo}/guides/test.md")
 
     def test_stability(self):
-        self.fake("stress-ng", "echo 'failed: 0'; exec sleep 30")
         self.fake("systemd-inhibit", "touch %s/awake; exec sleep 60" % self.t)
         self.assertFalse(self.ask("test", parts=[])["ok"])
         self.assertTrue(self.ask("test", quick=True, parts=["cpu"])["ok"])
@@ -167,12 +166,10 @@ print(json.dumps([sorted(f.id for f in d.scan(N(checks=[]), {{}})), asked]))
         self.assertEqual(t["stage"], "Stopped"); self.assertIn("Stopped early", t["words"])
         self.assertTrue(os.path.exists(t["report"])); self.assertTrue(os.path.exists(f"{self.t}/awake"))
 
-    def test_missing_programs(self):
-        for tool in ("stress-ng", "glmark2", "memtester", "smartctl"):
-            os.unlink(f"{self.bin}/{tool}")
-        missing = self.ask("state")["test"]["missing"]
-        if missing:
-            self.assertIn("sudo pacman -S --needed", self.ask("plan_tools")["plan"]["commands"][0])
+    def test_nothing_to_install(self):
+        # the tests are built in: with no stress-ng, glmark2, memtester or smartctl anywhere, nothing is missing
+        self.assertEqual(self.ask("state")["test"]["missing"], [])
+        self.assertFalse(self.ask("plan_tools")["ok"])
 
     def test_only_yours_and_only_questions(self):
         self.ask("state")
@@ -262,9 +259,10 @@ class Moved(Home):
         for f in ("lib/computer-manager/checkup/engine.py", "lib/computer-manager/checkup-root", "lib/computer-manager/moved.py", "share/computer-manager/steps/hp-17/_lib.sh", "share/computer-manager/guides/legion-i9.md",
                   "share/polkit-1/actions/org.computermanager.setup.policy", "share/plasma/plasmoids/org.laptopcontrol.widget/metadata.json"):
             self.assertTrue(os.path.exists(f"{root}/{f}"), f)
+        self.assertTrue(os.access(f"{root}/lib/computer-manager/cm-stress", os.X_OK))     # the built-in stability tests
         for d, _, fs in os.walk(f"{root}/lib"):                    # nothing still points at the old folders
             for f in fs:
-                if f not in ("moved.py", "session.py", "discover.py") and not f.endswith(".pyc"):
+                if f not in ("moved.py", "session.py", "discover.py", "cm-stress") and not f.endswith(".pyc"):
                     self.assertNotIn("/laptop-control", get(f"{d}/{f}").replace(".local/src/laptop-control", "").replace("(computer-manager|laptop-control)", ""), f)
         env = dict(self.env); env.pop("COMPUTER_MANAGER_LIB")
         r = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, '{root}/lib/computer-manager'); from checkup import util, steps, engine; print(util.helper_path())"], capture_output=True, text=True, env=env)

@@ -35,7 +35,7 @@ steam_shortcuts() {
     case "$t" in "$dir"/*) menu=yes ;; esac
   done < "$list"
 }
-tell() { [ -n "$new" ] && notify-send -a "GPU apps" -i applications-games "Games use the RTX on the charger" "Set up:${new%,}"; }
+tell() { [ -n "$new" ] && computerctl notify "GPU apps" applications-games "Games use the RTX on the charger" "Set up:${new%,}" >/dev/null 2>&1; }
 new=""; menu=no
 list=$(mktemp) || exit 1; trap 'rm -f "$list"' EXIT
 mkdir -p "$dir" "$HOME/.config"

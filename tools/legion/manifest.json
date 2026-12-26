@@ -21,11 +21,7 @@
   "packages": [
     "power-profiles-daemon",
     "libpulse",
-    "libnotify",
-    "jq",
-    "kdialog",
     "ntfsprogs",
-    "smartmontools",
-    "nvidia-prime"
+    "smartmontools"
   ]
 }

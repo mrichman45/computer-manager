@@ -24,6 +24,11 @@ import re
 import subprocess
 import sys
 
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+from checkup import smart as drives          # noqa: E402  (standard library only)
+STRESS = os.path.join(HERE, "cm-stress")
+
 STD_PATH = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin"
 os.environ["PATH"] = STD_PATH
 os.environ["LC_ALL"] = "C.UTF-8"
@@ -99,17 +104,12 @@ def stability(args):
 
     if ram > 0:
         say("STAGE ram")
-        rc = stream(["memtester", f"{ram}M", "1"], prefix="MEMTESTER ")
+        rc = stream([STRESS, "mem", str(ram)], prefix="MEMTEST ")
         say(f"RAM_RC {rc}")
     if smart:
         say("STAGE disks")
         for d in disks():
-            _, text = out(["smartctl", "-j", "-a", f"/dev/{d}"])
-            try:
-                data = json.loads(text)
-            except json.JSONDecodeError:
-                data = {"error": text[-500:]}
-            say("SMART " + json.dumps({"disk": d, "data": data}))
+            say("SMART " + json.dumps({"disk": d, "data": drives.health(d)}))
     say("STAGE log")
     _, klog = out(["journalctl", "-k", "-b", "--since", f"@{since}", "--no-pager", "-o", "short-monotonic"])
     for line in klog.splitlines():

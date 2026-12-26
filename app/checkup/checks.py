@@ -110,10 +110,8 @@ def c_reboot(ctx):
 
 
 def c_updates(ctx):
-    if not which("checkupdates"):
-        return Result(WARN, "Can't check for updates (pacman-contrib isn't installed).", Fix(
-            "Updated the system", ["sudo pacman -Syu --needed pacman-contrib"], after="Reboot if the kernel was updated."))
-    rc, out, _ = run(["checkupdates"], timeout=180)
+    from .pacdb import checkupdates          # built in: no pacman-contrib
+    rc, out, _ = checkupdates()
     if rc == 2:
         return Result(OK, "The system is up to date.")
     if rc != 0:

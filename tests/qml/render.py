@@ -169,7 +169,7 @@ RESULTS = [item("updates", "System updates", "warn", "12 updates are waiting.", 
            item("step:eden", "Eden emulator", "fail", "Eden isn't installed", "Eden emulator", optional=True),
            item("secure-boot", "Secure Boot", "warn", "Secure Boot is off.", manual="Switch it on in the BIOS setup."), item("camera", "Camera", "skip", "Switched off.")]
 JOBS = {"check": {"kind": "check", "title": "Checking this computer", "running": False, "step": 6, "of": 6, "line": "", "rc": 0}}
-TEST = {"missing": ["gpu"], "known": True, "stage": "Finished", "left": 0, "total": 0, "sample": {"cpu_temp": 91, "cpu_mhz": 4100, "gpu_temp": None, "gpu_mhz": None, "gpu_w": None},
+TEST = {"missing": ["cpu", "gpu", "ram"], "known": True, "stage": "Finished", "left": 0, "total": 0, "sample": {"cpu_temp": 91, "cpu_mhz": 4100, "gpu_temp": None, "gpu_mhz": None, "gpu_w": None},
         "history": [[50 + min(i, 41), None if i < 60 else 40 + i % 30] for i in range(120)], "words": "Stable, with warnings worth a look. 1 fix from the guide should be applied again.", "overall": "warn",
         "report": "/tmp/report.txt", "reapply": 1, "results": [{"title": "CPU", "status": "ok", "detail": "Stable, max 91°C."}, {"title": "Disk nvme0n1", "status": "warn", "detail": "2 media errors recorded. Keep backups current."}]}
 import checkup.engine, checkup.discover

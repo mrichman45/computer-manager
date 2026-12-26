@@ -6,8 +6,17 @@ LIB = $(DESTDIR)$(PREFIX)/lib/computer-manager
 SHARE = $(DESTDIR)$(PREFIX)/share
 WIDGET = $(SHARE)/plasma/plasmoids/org.laptopcontrol.widget
 
-install:
+CC ?= cc
+
+# the built-in processor, memory and graphics tests (instead of stress-ng, memtester and glmark2)
+build: app/cm-stress
+
+app/cm-stress: app/native/cm-stress.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -O2 -Wall -pthread -o $@ $< $(LDFLAGS) -ldl
+
+install: build
 	install -Dm755 app/computerctld $(LIB)/computerctld
+	install -Dm755 app/cm-stress $(LIB)/cm-stress
 	install -Dm644 app/hw.py $(LIB)/hw.py
 	install -Dm644 app/limits.py $(LIB)/limits.py
 	install -Dm644 app/moves.py $(LIB)/moves.py
@@ -19,8 +28,9 @@ install:
 	ln -sf ../computer-manager-session.service $(DESTDIR)$(PREFIX)/lib/systemd/user/graphical-session.target.wants/computer-manager-session.service
 	install -Dm755 -t $(LIB)/legion app/legion/webcam app/legion/rtx-hdmi-audio app/legion/key-debounce app/legion/legion-fn \
 	  app/legion/keyboard-light app/legion/macro-keys app/legion/gpu-tuning
-	install -Dm755 -t $(LIB)/legion app/legion/legion-session \
+	install -Dm755 -t $(LIB)/legion app/legion/legion-session app/legion/pw-json \
 	  app/legion/gpu-run app/legion/game-gpu app/legion/steam-gpu app/legion/gpu-app
+	install -Dm644 -t $(LIB)/legion/words app/legion/words/en_US.dic app/legion/words/en_US.aff app/legion/words/COPYING
 	install -Dm755 app/computer-manager-job $(LIB)/computer-manager-job
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system data/legion/computer-manager-debounce.service data/legion/computer-manager-job@.service \
 	  data/legion/computer-manager-macros.service data/legion/computer-manager-gpu.service
@@ -53,7 +63,7 @@ install:
 	install -Dm644 plasmoid/contents/ui/main.qml $(WIDGET)/contents/ui/main.qml
 	install -Dm644 LICENSE $(SHARE)/licenses/computer-manager/LICENSE
 
-test:
+test: build
 	python3 -m unittest discover -s tests -v
 	bash -n computer-manager.install
 
@@ -61,4 +71,4 @@ test:
 qmltest:
 	python3 tests/qml/render.py
 
-.PHONY: install test qmltest
+.PHONY: build install test qmltest

@@ -91,6 +91,18 @@ below were written before that: the app, paths, units and commands in them have 
 - 1.1.3: any laptop or desktop: `hw.batteries()` (every system battery, not only BAT*; peripherals have scope Device or hang off USB/Bluetooth/HID), `Laptop.kind()` (battery,
   else SMBIOS chassis type), `Laptop.names()` (maker + model, the mainboard for computers built from parts; JUNK filters what makers leave in). `machine.detect()` goes by model or
   mainboard only: until then the processor alone was enough, and the Legion's entry was `i9-`, so any i9 computer would have got its fixes. Same processor = only offered (`maybe`).
+- 1.2.0: the dependencies woven in (the owner: "weave the dependencies into the program"); the package is x86_64 now and builds one C program.
+  `app/native/cm-stress.c` -> `$(LIB)/cm-stress` (make build; makepkg's build()): `cpu SECONDS` (every core: AVX2/FMA matrices, integer mixing, a prime
+  count; each answer checked against the first), `mem MB` (memtester's tests, mlocked as root), `gpu SECONDS [--nvidia]` (EGL + GLES2 through dlopen,
+  off screen 1920x1080; each read-back frame must equal the first; picks the card by its /sys vendor, so without --nvidia the RTX isn't touched),
+  `gpu-info --nvidia` (the health check's "can apps draw on it", instead of glxinfo). Exit 0 ok, 1 errors, 2 couldn't start, 3 driver failed.
+  `checkup/smart.py`: drive health for checkup-root (NVMe admin passthrough, SATA through SG_IO), smartctl's JSON names. `checkup/pacdb.py`:
+  checkupdates (repos' lists fetched into `$TMPDIR/computer-manager-db-UID`, then `pacman -Qu --dbpath`; no root, no fakeroot) and paccache's
+  choice with alpm's vercmp; `clean cache` removes exactly the listed files with pkexec rm. `checkup/v4l2.py`: the camera check's capture.
+  `legion/pw-json`: legion-session's jq filters (checked against jq itself). `desk.notify()`/`desk.ask()` + `computerctl notify|ask`: notify-send
+  and kdialog through gdbus (ask = a critical notification with buttons; exit 0 yes, 1 no or expired, 2 cancel or closed, 3 nothing showed it).
+  gpu-run sets prime-run's three variables itself. key-debounce falls back to `legion/words/en_US.dic` (SCOWL via wamerican; notice in COPYING).
+  kde-inhibit stays: plasma-workspace depends on kde-cli-tools. Guide steps under `steps/` still use lspci and friends: they're the computers' files.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
@@ -119,6 +131,10 @@ below were written before that: the app, paths, units and commands in them have 
 - He uses fish: no heredocs in commands for him.
 
 ## Not yet tested on the real laptops
+
+1.2.0 (built in this repo's tests only, on a machine without a GPU, NVMe, SATA or camera): cm-stress gpu on a real card and on the RTX (`--nvidia`),
+the drive health on real NVMe and SATA drives, the camera capture, checkupdates against the real mirrors (and signed repository lists), the weekly
+update question as a notification in Plasma, makepkg's CFLAGS with target_clones.
 
 1.1.3 on the Legion (2026-12-25): the owner started a calibration and says it works; no readings seen yet. Still open, on each laptop: whether full is noticed, the notices, `kde-inhibit`, and the charge limit coming back.
 

@@ -48,8 +48,8 @@ is a small script in [`steps/`](steps/) with a test and a fix. The app reads the
 - What can't be automated safely (restarting, BIOS settings, Secure Boot keys) is listed to do by hand.
 - **The scan:** each check also looks for apps, services and groups you added yourself and puts them in the guide. **Found on this computer**
   takes them out again.
-- **Stability test:** about 15 or 45 minutes. The screen stays on. It stops if the app is closed. The test programs are optional packages; the page
-  offers to install them. A report goes to your home folder.
+- **Stability test:** about 15 or 45 minutes. The screen stays on. It stops if the app is closed. The tests are built in (processor, memory and
+  graphics with results that are checked, and the drives' own health data), so nothing else needs installing. A report goes to your home folder.
 - **Share on GitHub** sends the guide's fix log and the scan's finds to your other computers. It stops if your username is in the changes.
 
 In a terminal: `computerctl setup` (check), `apply` (all fixes), `stability --quick`, `guide --sync`, `review`, `machine --set legion-i9`.

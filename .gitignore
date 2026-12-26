@@ -5,3 +5,4 @@ __pycache__/
 pkg/
 src/
 tests/qml/shots/
+app/cm-stress

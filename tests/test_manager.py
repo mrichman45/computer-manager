@@ -576,7 +576,7 @@ class SteamShortcuts(unittest.TestCase):
         for d in (self.menu, self.desk, f"{self.home}/bin"):
             os.makedirs(d)
         put(self.gpu, "#!/bin/sh"); os.chmod(self.gpu, 0o755)
-        for tool, does in (("xdg-user-dir", f'echo "{self.desk}"'), ("notify-send", f'echo "$*" >> {self.home}/told'),
+        for tool, does in (("xdg-user-dir", f'echo "{self.desk}"'), ("computerctl", f'[ "$1" = notify ] && echo "$*" >> {self.home}/told'),
                            ("kbuildsycoca6", f"echo x >> {self.home}/refreshed"), ("update-desktop-database", ":")):
             put(f"{self.home}/bin/{tool}", "#!/bin/sh\n" + does); os.chmod(f"{self.home}/bin/{tool}", 0o755)
 
@@ -1593,11 +1593,17 @@ class SessionService(LegionBase):
 class Desk(LegionBase):
     def setUp(self):
         super().setUp()
-        self.real, self.ran, self.replies = desk.run, [], {}
-        desk.run = lambda *c, **k: (self.ran.append(c), subprocess.CompletedProcess(c, *self.replies.get(c[0], (0, "", ""))))[1]
+        from checkup import pacdb
+        self.real, self.ran, self.replies = (desk.run, pacdb.checkupdates, pacdb._run), [], {}
+        # a reply for the command and its first argument wins over one for the command alone
+        reply = lambda c: self.replies.get(tuple(c[:2]), self.replies.get(c[0], (0, "", "")))
+        desk.run = lambda *c, **k: (self.ran.append(c), subprocess.CompletedProcess(c, *reply(c)))[1]
+        pacdb._run = lambda c, timeout=60: (self.ran.append(tuple(c)), reply(c))[1]
+        pacdb.checkupdates = lambda: self.replies.get("checkupdates", (2, "", ""))
 
     def tearDown(self):
-        desk.run = self.real
+        from checkup import pacdb
+        desk.run, pacdb.checkupdates, pacdb._run = self.real
         super().tearDown()
 
     def test_screen(self):
@@ -1677,15 +1683,20 @@ class Desk(LegionBase):
         os.environ["XDG_CONFIG_HOME"] = f"{TMP}/conf"
         try:
             put(f"{TMP}/modules/{os.uname().release}/vmlinuz", ""); put(f"{TMP}/pkg/mesa-1-1-x86_64.pkg.tar.zst", "x" * 2900000)
+            self.replies[("pacman", "-Qq")] = (0, "mesa\nmeson\n", "")          # what's installed
             self.assertIn("Nothing is left over", self.run_cli("leftovers")[1])
-            self.assertIn(("paccache", "-dvk3"), self.ran); self.assertIn(("paccache", "-duvk0"), self.ran)
-            self.replies["paccache"] = (0, "==> Candidate packages:\nmesa-1-1-x86_64.pkg.tar.zst\n==> finished dry run: 1 candidates (disk space saved: 2 MiB)\n", "")
+            self.assertIn(("pacman", "-Qq"), self.ran)
+            # paccache's choice, built in: the newest 3 of what's installed stay, nothing of what's gone, by pacman's version order
+            for v in ("2-1", "10-1", "1:0.1-1"):
+                put(f"{TMP}/pkg/mesa-{v}-x86_64.pkg.tar.zst", "x")
+            put(f"{TMP}/pkg/mesa-2-1-x86_64.pkg.tar.zst.sig", "s"); put(f"{TMP}/pkg/gone-1-1-any.pkg.tar.zst", "x")
             self.replies["pacman"] = (0, "meson\nninja\n", "")
             self.replies["flatpak"] = (0, "\n        ID    Branch  Op\n 1.     org.x.Platform  24  r\n\nProceed with these changes to the system installation? [Y/n]: n\n", "")
             os.unlink(f"{TMP}/modules/{os.uname().release}/vmlinuz")
             qs = {q["key"]: q for q in desk.leftovers()}
             self.assertEqual(list(qs), ["restart", "cache", "orphans", "flatpak"])
-            self.assertIn("1 saved package file, 3 MB. The newest 3 versions", qs["cache"]["about"])     # counted once, though both lists have it
+            self.assertIn("2 saved package files, 3 MB. The newest 3 versions", qs["cache"]["about"])
+            self.assertEqual(desk.old_files(), ["gone-1-1-any.pkg.tar.zst", "mesa-1-1-x86_64.pkg.tar.zst"])
             self.assertEqual(qs["orphans"]["names"], ["meson", "ninja"]); self.assertEqual(qs["flatpak"]["names"], ["org.x.Platform"])
             self.assertFalse([c for c in self.ran if c[0] == "pkexec" or "-y" in c])                       # looking removes nothing
             # only exactly what was shown
@@ -1694,7 +1705,11 @@ class Desk(LegionBase):
             self.assertEqual(self.run_cli("clean", "orphans", "meson", "ninja")[0], 0)
             self.assertEqual(self.ran[-1], ("pkexec", "pacman", "-Rns", "--noconfirm", "--", "meson", "ninja"))
             put(f"{TMP}/conf/arch-update/arch-update.conf", "#KeepOldPackages=9\nKeepOldPackages=2\n")
-            self.assertEqual(self.run_cli("clean", "cache")[0], 0); self.assertEqual(self.ran[-1][-2:], ("2", "0"))
+            self.assertEqual(self.run_cli("clean", "cache")[0], 0)
+            self.assertEqual(self.ran[-1][:4], ("pkexec", "/usr/bin/rm", "-f", "--"))
+            self.assertEqual(sorted(os.path.basename(f) for f in self.ran[-1][4:]),
+                             ["gone-1-1-any.pkg.tar.zst", "mesa-1-1-x86_64.pkg.tar.zst", "mesa-2-1-x86_64.pkg.tar.zst", "mesa-2-1-x86_64.pkg.tar.zst.sig"])
+            self.assertTrue(all(f.startswith(f"{TMP}/pkg/") for f in self.ran[-1][4:]))
             self.replies["pkexec"] = (126, "", ""); self.assertIn("cancelled", "".join(map(str, self.run_cli("clean", "cache"))))
             self.assertEqual(self.run_cli("clean", "everything")[0], 1)
         finally:
