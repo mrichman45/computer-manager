@@ -665,6 +665,27 @@ class SteamGpu(unittest.TestCase):
         self.assertEqual((e["DXVK_FILTER_DEVICE_NAME"], e["VK_LOADER_DRIVERS_SELECT"]), ("Intel", "*intel*"))
 
 
+class MsiGpuSwitch(unittest.TestCase):
+    """The MSI's own Game GPU switcher (its guide step) has the same launchers, and had the same leftovers."""
+    def test_nvidia_mode_drops_the_intel_settings(self):
+        home = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, home)
+        os.makedirs(f"{home}/bin"); os.makedirs(f"{home}/.local/bin")
+        put(f"{home}/.local/bin/steam-gpu", "#!/bin/sh\nexport MANGOHUD=1")                      # as it was: MangoHud on for games
+        prime = 'export __GLX_VENDOR_LIBRARY_NAME=nvidia __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only; exec "$@"'
+        for tool, does in (("pgrep", "exit 1"), ("prime-run", prime), ("systemctl", ":"), ("kwriteconfig6", ":"), ("kbuildsycoca6", ":")):
+            put(f"{home}/bin/{tool}", "#!/bin/sh\n" + does); os.chmod(f"{home}/bin/{tool}", 0o755)
+        env = dict(os.environ, HOME=home, PATH=f"{home}/bin:{os.environ['PATH']}")
+        script = os.path.join(os.path.dirname(HERE), "steps/msi-gf75/files/gpu-switch/install-gpu-switch.sh")
+        subprocess.run(["bash", script], env=env, capture_output=True, timeout=30, check=True)
+        b = f"{home}/.local/bin"
+        put(f"{b}/steam-gpu", get(f"{b}/steam-gpu").replace("/usr/bin/steam", "env #")); put(f"{home}/.config/gpu-mode", "nvidia")
+        for cmd in ([f"{b}/steam-gpu"], [f"{b}/gpu-run", "env"]):
+            out = subprocess.run([f"{b}/intel-run", *cmd], env=env, capture_output=True, text=True, timeout=30).stdout
+            self.assertIn("__VK_LAYER_NV_optimus=NVIDIA_only", out)
+            self.assertEqual([l for l in out.splitlines() if l.startswith(("DXVK_FILTER", "VKD3D_FILTER", "VK_LOADER_DRIVERS"))], [])
+        self.assertIn("export MANGOHUD=1", get(f"{b}/steam-gpu"))
+
+
 class LegionServices(LegionBase):
     """0.6.0: legion-system, legion-power, legion-session and the GPU tools move here from stability-tester."""
     def old_services(self, **edit):
