@@ -152,8 +152,10 @@ def sync_script(path):
     guard = (f"! git diff --cached -U0 | grep -qE '^\\+.*(/home/{user}\\b|\\b{user}\\b)' "
              "|| { echo 'Stopped: your username is in the changes. Nothing was uploaded.'; "
              "git diff --cached -U0 | grep -nE '^\\+.*" + user + "'; git reset -q; exit 1; }")
-    return [f"cd {r} && git add {' '.join(files)}",
+    lib = shell_quote(Path(__file__).resolve().parents[1])
+    # what's new on GitHub first, put together by checkup/pull.py: a rebase conflicts when both sides wrote in the same guide
+    return [f"PYTHONDONTWRITEBYTECODE=1 PYTHONPATH={lib} python3 -m checkup.pull {r}",
+            f"cd {r} && git add {' '.join(files)}",
             f"cd {r} && {guard}",
             f"cd {r} && (git diff --cached --quiet || git commit -m \"Guides: updates recorded by Computer Manager on $(hostname)\")",
-            f"cd {r} && GIT_TERMINAL_PROMPT=0 git pull --rebase --autostash",
             f"cd {r} && GIT_TERMINAL_PROMPT=0 git push"]

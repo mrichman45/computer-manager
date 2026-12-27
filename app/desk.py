@@ -267,11 +267,22 @@ def self_check():
             "changes": git("log", "--format=%s", "-n", "15", "HEAD..origin/main").stdout.splitlines() if new else []}
 
 
-def self_update():
-    if not shutil.which("konsole"):
-        raise ValueError("Konsole isn't installed")
-    launch("konsole", "-e", "bash", "-c", f'cd {shlex.quote(SOURCE)} && git switch main && git pull --ff-only && makepkg -si '
-           '&& echo && echo "Done. Close and reopen Computer Manager."; read -rp "Press Enter to close."')
+def terminal():
+    """The terminal program to open a window with (the Legion has Alacritty instead of Konsole)"""
+    found = next((t for t in ("konsole", "alacritty", "kitty", "foot", "xterm") if shutil.which(t)), None)
+    if not found:
+        raise ValueError("no terminal program is installed (Konsole, Alacritty, kitty, foot or xterm)")
+    return found
+
+
+def self_update(here=False):
+    """checkup/pull.py instead of `git pull`: the guides this computer wrote in don't stand in the way. here = in this terminal"""
+    lib = shlex.quote(os.path.dirname(os.path.realpath(__file__)))
+    cmd = (f'cd {shlex.quote(SOURCE)} && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH={lib} python3 -m checkup.pull {shlex.quote(SOURCE)} && makepkg -si '
+           '&& echo && echo "Done. Close and reopen Computer Manager."')
+    if here:
+        return subprocess.run(["bash", "-c", cmd]).returncode
+    launch(terminal(), "-e", "bash", "-c", cmd + '; read -rp "Press Enter to close."')
 
 
 def firmware():
@@ -430,9 +441,7 @@ def update_terminal():
     """Cachy-Update ends with questions, and the window is often closed there: the reminders are told then too, going by what's
     really left."""
     cmd = update_command()[1]
-    if not shutil.which("konsole"):
-        raise ValueError(f"Konsole isn't installed; in a terminal: {cmd}")
-    launch("konsole", "-e", "bash", "-c", f'{cmd}; computerctl updated $?; echo; read -rp "Press Enter to close."', after="computerctl updated 1")
+    launch(terminal(), "-e", "bash", "-c", f'{cmd}; computerctl updated $?; echo; read -rp "Press Enter to close."', after="computerctl updated 1")
 
 
 # ---------- close apps when a game starts ----------

@@ -1725,7 +1725,7 @@ class Desk(LegionBase):
             self.replies["git"] = (0, "pkgver=0.10.0\n", ""); self.assertIn("0.10.0 is ready", self.run_cli("self")[1])
             put(f"{TMP}/VERSION", "0.10.0"); self.assertIn("newest", self.run_cli("self")[1])
             self.replies["git"] = (128, "", "fatal: could not read Username"); self.assertEqual(self.run_cli("self")[0], 1)
-            self.run_cli("self", "update"); self.assertIn("git pull --ff-only && makepkg -si", " ".join(self.ran[-1]))
+            self.run_cli("self", "update"); self.assertIn(f"-m checkup.pull {TMP}/src && makepkg -si", " ".join(self.ran[-1]))
             self.replies["fwupdmgr"] = (0, json.dumps({"Devices": [{"Name": "SSD", "Version": "1", "Releases": [{"Version": "2"}]}, {"Name": "x"}]}), "")
             self.assertIn("SSD: 1 -> 2", self.run_cli("firmware")[1])
             self.replies["fwupdmgr"] = (2, "", "No updates"); self.assertIn("No firmware updates", self.run_cli("firmware")[1])

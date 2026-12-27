@@ -557,9 +557,11 @@ def desktop(a, as_json):
         return answer(as_json, lambda: {"screen": desk.screen()}, lambda r: f"{r['screen']['size']}, {r['screen']['hz']} Hz (offers "
                       f"{', '.join(map(str, r['screen']['rates']))}), adaptive refresh rate: {r['screen']['vrr'] or 'not offered'}")
     if a[0] == "update":
-        return answer(as_json, desk.update_terminal, lambda r: "Konsole is updating.")
+        return answer(as_json, desk.update_terminal, lambda r: "A terminal window is updating.")
     if a == ["self", "update"]:
-        return answer(as_json, desk.self_update, lambda r: "Konsole is updating Computer Manager.")
+        if not as_json and sys.stdout.isatty():
+            return desk.self_update(here=True)
+        return answer(as_json, desk.self_update, lambda r: "A terminal window is updating Computer Manager.")
     if a[0] == "self":
         return answer(as_json, desk.self_check, lambda r: (f"Version {r['latest']} is ready (you have {r['installed']}): computerctl self update\n  " + "\n  ".join(r["changes"]))
                       if r["available"] else f"{r['installed']} is the newest version.")

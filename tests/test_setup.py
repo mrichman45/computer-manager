@@ -277,6 +277,89 @@ print(json.dumps([[str(p), k, v] for p in sorted(pathlib.Path(sys.argv[1]).glob(
         self.assertEqual(wrong, [])
 
 
+class Pull(Home):
+    """The update against real git repositories: a pretend GitHub, and a clone where Computer Manager wrote in the guide"""
+    GUIDE = "# PC\n\n## Sound\n\nOld words.\n\n---\n\n## Fix log\n\n<!-- checkup:fix-log -->\n\n### Day 1\n- old\n"
+
+    def git(self, *a, at="w"):
+        r = subprocess.run(["git", "-C", f"{self.t}/{at}", "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def setUp(self):
+        super().setUp()
+        self.env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t", PYTHONPATH=APP)
+        os.makedirs(f"{self.t}/a/guides"); os.makedirs(f"{self.t}/hub.git")
+        self.git("init", "-q", "--bare", "-b", "main", at="hub.git"); self.git("init", "-q", "-b", "main", at="a")
+        self.pcs = {"pc": {"label": "PC", "guide": "guides/pc.md", "extras": {"packages": ["a"]}}, "other": {"label": "Other", "extras": {"services": ["computer-manager.service"]}}}
+        self.write("a", self.GUIDE, self.pcs); put(f"{self.t}/a/PKGBUILD", "pkgver=1\n"); put(f"{self.t}/a/run.sh", "one\n", 0o755)
+        self.up("start"); subprocess.run(["git", "clone", "-q", f"{self.t}/hub.git", f"{self.t}/w"], env=self.env, check=True)
+
+    def write(self, where, guide, pcs):
+        put(f"{self.t}/{where}/guides/pc.md", guide); put(f"{self.t}/{where}/machines.json", json.dumps(pcs, indent=2) + "\n")
+
+    def up(self, words):
+        self.git("add", "-A", at="a"); self.git("commit", "-qm", words, at="a"); self.git("push", "-q", f"{self.t}/hub.git", "main", at="a")
+
+    def pull(self):
+        return subprocess.run([sys.executable, "-m", "checkup.pull", f"{self.t}/w"], capture_output=True, text=True, env=self.env)
+
+    def both_changed(self):
+        self.pcs["pc"]["extras"] = {"packages": ["a", "hub"]}
+        self.write("a", self.GUIDE.replace("Old words", "New words").replace("### Day 1", "### Day 2, hub\n- hub\n\n### Day 1"), self.pcs)
+        put(f"{self.t}/a/PKGBUILD", "pkgver=2\n"); self.up("newer")
+        self.pcs["pc"].update(name="Mine", extras={"packages": ["a", "here"], "remove": ["gcc-libs"], "services": ["key-debounce.service"]})
+        self.write("w", self.GUIDE.replace("### Day 1", "### Day 2, here\n- here\n\n### Day 1").replace("---\n\n## Fix", "---\n\n<!-- checkup:found:start -->\n## Also\n<!-- checkup:found:end -->\n\n---\n\n## Fix"), self.pcs)
+
+    def check_both(self):
+        g, pc = get(f"{self.t}/w/guides/pc.md"), json.loads(get(f"{self.t}/w/machines.json"))
+        self.assertEqual([l for l in g.split("\n") if l.startswith("### ")], ["### Day 2, here", "### Day 2, hub", "### Day 1"])
+        self.assertIn("New words", g); self.assertNotIn("Old words", g)
+        self.assertEqual(g.count("sudo pacman -S --needed a hub here"), 1); self.assertNotIn("gcc-libs", g)
+        self.assertEqual(pc["pc"]["extras"], {"packages": ["a", "hub", "here"]}); self.assertEqual(pc["pc"]["name"], "Mine")
+        self.assertEqual(pc["other"]["extras"], {"services": ["computer-manager.service"]})          # somebody else's entry is left alone
+        self.assertEqual(get(f"{self.t}/w/PKGBUILD"), "pkgver=2\n")
+
+    def test_both_sides_wrote(self):
+        self.both_changed()
+        r = self.pull(); self.assertEqual(r.returncode, 0, r.stderr); self.check_both()
+        self.assertIn("kept in: guides/pc.md, machines.json", r.stdout)
+        once = get(f"{self.t}/w/guides/pc.md")
+        self.assertEqual(self.pull().returncode, 0); self.assertEqual(get(f"{self.t}/w/guides/pc.md"), once)       # again changes nothing
+        self.assertIn("Day 2, here", self.git("show", "refs/computer-manager/before-update:guides/pc.md"))
+
+    def test_after_a_share_that_never_arrived(self):
+        self.both_changed(); self.git("commit", "-qam", "not uploaded")
+        self.assertEqual(self.pull().returncode, 0); self.check_both()
+        self.assertEqual(self.git("rev-list", "--count", "origin/main..HEAD").strip(), "0")
+
+    def test_already_shared_and_nothing_new(self):
+        self.pull(); self.assertEqual(self.git("status", "--short"), "")
+        put(f"{self.t}/w/makepkg-leftover", "x"); self.pull(); self.assertTrue(os.path.exists(f"{self.t}/w/makepkg-leftover"))
+
+    def test_other_files(self):
+        put(f"{self.t}/w/run.sh", "mine\n", 0o755); put(f"{self.t}/w/PKGBUILD", "pkgver=mine\n")
+        put(f"{self.t}/a/PKGBUILD", "pkgver=2\n"); self.up("newer")
+        r = self.pull()
+        self.assertEqual((get(f"{self.t}/w/run.sh"), os.stat(f"{self.t}/w/run.sh").st_mode & 0o777), ("mine\n", 0o755))
+        self.assertEqual(get(f"{self.t}/w/PKGBUILD"), "pkgver=2\n"); self.assertIn("PKGBUILD was changed here and on GitHub", r.stdout)
+        self.assertEqual(self.git("show", "refs/computer-manager/before-update:PKGBUILD"), "pkgver=mine\n")
+
+    def test_no_connection_changes_nothing(self):
+        self.both_changed(); before = get(f"{self.t}/w/guides/pc.md")
+        shutil.rmtree(f"{self.t}/hub.git"); r = self.pull()
+        self.assertEqual((r.returncode, get(f"{self.t}/w/guides/pc.md")), (1, before)); self.assertIn("nothing was changed", r.stderr)
+
+    def test_share(self):
+        self.both_changed()
+        lines = json.loads(subprocess.run([sys.executable, "-c", "import json, sys; from checkup import guide; print(json.dumps(guide.sync_script(sys.argv[1])))", f"{self.t}/w/guides/pc.md"],
+                                          capture_output=True, text=True, env=self.env, check=True).stdout)
+        for l in lines:
+            r = subprocess.run(["bash", "-c", l], capture_output=True, text=True, env=self.env); self.assertEqual(r.returncode, 0, l + r.stdout + r.stderr)
+        self.check_both(); self.assertEqual(self.git("status", "-sb").strip(), "## main...origin/main")
+        self.assertIn("Day 2, here", self.git("show", "main:guides/pc.md", at="hub.git"))
+
+
 class SpeakerTuning(Home):
     """The MSI step's download line: a wrong file is never used, and a copy in Downloads is the way out"""
     def go(self, body, sha_ok):

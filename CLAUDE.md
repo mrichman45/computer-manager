@@ -115,6 +115,9 @@ below were written before that: the app, paths, units and commands in them have 
 - 1.2.4: the MSI's HyprKWin step had an `if` over several lines; `apply()` runs line by line, each in its own shell, so it could never work (MSI, 2026-12-26). A test now
   runs every step's commands through `bash -n` one by one. Libraries are never recorded or acted on as "removed apps" (`discover.LIBRARY`): the MSI's
   scan had `gcc-libs` and `libobjc`, most likely leftovers of Arch's split of gcc-libs.
+- 1.2.5: `checkup/pull.py` brings in GitHub's version for `self_update()` and `guide --sync`: every check writes to the guide and machines.json inside the clone, so `git pull`
+  refused and a rebase conflicted (MSI, 2026-12-26, three times). It merges by meaning (fix-log entries, JSON), leaves the result uncommitted on top of origin/main, and
+  keeps how it was in `refs/computer-manager/before-update`. `computerctl self update` runs in the terminal it's typed in; `desk.terminal()` also takes Alacritty and others.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

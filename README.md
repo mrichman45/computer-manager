@@ -155,7 +155,7 @@ My setup, Stability test, Guide, System update, Diagnostics, Automation and Devi
 | Lighting | a picture of the keyboard: click keys to give them their own color |
 | Macro keys | Legion: recorded key presses on the number pad's 0 to 9 |
 | System update | waiting updates (`checkupdates`), history, and an Install button that runs the updater you have in Konsole: Cachy-Update or Arch-Update, else paru, yay, pikaur or pacman. None is required. Updating here also settles the reminders of Cachy-Update, KDE's update icon and the weekly reminder (`computerctl updated` does that by hand). Then it asks about what's left over: old package files, packages nothing needs, unused Flatpak parts, a restart (`computerctl leftovers`, `computerctl clean ...`) |
-| Computer Manager's own version | on the System update page: looks at GitHub and installs with `makepkg -si`; firmware updates from fwupd are listed there too |
+| Computer Manager's own version | on the System update page: looks at GitHub and installs with `makepkg -si`; firmware updates from fwupd are listed there too. In a terminal: `computerctl self update`, instead of `git pull`: it keeps what this computer wrote in its guide |
 | Tuning | Legion, in Custom mode: CPU and RTX power limits, temperature limits, and a fan curve where the fan controller takes one (the 16IRX8H ignores it). RTX clocks in every mode; a crash switches them off |
 | Automation | Legion: what each power mode does, battery saving, headsets, Steam and reminders |
 | Diagnostics | temperatures, fans and load over the last five minutes |
