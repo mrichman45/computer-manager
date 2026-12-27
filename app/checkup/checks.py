@@ -879,6 +879,9 @@ def step_check(step):
         detail = _cap(msg) if msg else "Not done yet."
         if step.default == "manual" or not step.apply:
             return Result(WARN, detail, manual=step.manual or "See this step in the guide.")
+        if step.needs and S.test_user(step, vals, "{ " + step.needs + "; } >/dev/null 2>&1")[0] != 0:
+            # it could only fail, and a failed step stops the ones after it: say what's needed instead of offering it
+            return Result(INFO, "Not ready yet: it needs something from you first.", manual=step.needs_say or "See this step in the guide.")
         lines = [S.expand(l, step, vals) for l in S.restore_lines(step) + step.apply]
         return Result(FAIL, detail,
                       Fix(step.title, lines, python=lambda: (S.stage(step, vals), "Prepared this step's files.")[1],

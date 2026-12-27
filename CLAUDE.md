@@ -107,6 +107,8 @@ below were written before that: the app, paths, units and commands in them have 
   (the MSI's setup showed every step's notes run together under "it stopped with a problem", 2026-12-26). On success the notes are one to a line.
 - 1.2.2: the MSI and Legion gaming steps build `proton-ge-custom-bin` with `@aur`: CachyOS dropped GE-Proton from its repositories in 2026, so the one
   pacman install of every step's packages failed with "target not found" (MSI, 2026-12-26). The owner chose the AUR over proton-cachyos only.
+- 1.2.3: a step can say what it `needs` (steps.py): while that test fails it's shown as something to do by hand and can't be ticked. The MSI's speaker tuning
+  was offered without MSI's Nahimic download, failed, and stopped every step after it (2026-12-26). Use it for any step that waits for a file of the owner's.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

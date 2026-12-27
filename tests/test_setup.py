@@ -186,6 +186,25 @@ print(json.dumps([sorted(f.id for f in d.scan(N(checks=[]), {{}})), asked]))
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("Test PC", r.stdout)
 
 
+class StepNeeds(unittest.TestCase):
+    def test_speaker_tuning_waits_for_msis_download(self):
+        code = """
+import types, pathlib, os, sys
+from checkup import checks, steps
+step = steps.parse(pathlib.Path(sys.argv[1]))
+ctx = types.SimpleNamespace(step_vals={"HOME": os.environ["HOME"], "USER": "me"}, step_root={})
+r = checks.step_check(step).func(ctx)
+print(bool(r.fix), "Nahimic" in r.manual)
+"""
+        with tempfile.TemporaryDirectory() as home:
+            def ask():
+                return subprocess.run([sys.executable, "-c", code, f"{ROOT}/steps/msi-gf75/017-speaker-tuning.sh"], capture_output=True, text=True,
+                                      env=dict(os.environ, HOME=home, PYTHONPATH=APP)).stdout.split()
+            self.assertEqual(ask(), ["False", "True"])
+            put(f"{home}/Downloads/ad_Nahimic3RestoreExe_1.zip", "x")
+            self.assertEqual(ask()[0], "True")
+
+
 class Guides(unittest.TestCase):
     def test_every_computer(self):
         sys.path.insert(0, APP)

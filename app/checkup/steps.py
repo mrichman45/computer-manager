@@ -8,6 +8,8 @@ A laptop's profile names its folder ("steps": "steps/legion-i9"). Every NN-id.sh
     #                                           manual = Computer Manager can only test it and say what to do)
     # check-as: user | root                    (root tests run in the one administrator session)
     # when: <bash test>                        (skip the step entirely unless this succeeds, run as you)
+    # needs: <bash test>                       (only offered while this succeeds, run as you: a file only you can put there)
+    # needs-say: What to do first.             (shown instead, under "to do by hand")
     # after: Log out and back in.
     # manual: What to do by hand (shown when the test fails).
     # capture: /etc/legion_linux/*.yaml        (files to save from this laptop into the repo, and put
@@ -51,6 +53,8 @@ class Step:
     default: str = "on"
     check_as: str = "user"
     when: str = ""
+    needs: str = ""
+    needs_say: str = ""
     after: str = ""
     manual: str = ""
     capture: list = field(default_factory=list)
@@ -98,7 +102,7 @@ def parse(path):
     sid = re.sub(r"^\d+-", "", path.stem)
     return Step(id=sid, path=path, title=meta.get("title", sid), section=meta.get("section", ""),
                 default=meta.get("default", "on"), check_as=meta.get("check-as", "user"),
-                when=meta.get("when", ""), after=meta.get("after", ""), manual=meta.get("manual", ""),
+                when=meta.get("when", ""), needs=meta.get("needs", ""), needs_say=meta.get("needs-say", ""), after=meta.get("after", ""), manual=meta.get("manual", ""),
                 capture=capture, apply=lines)
 
 

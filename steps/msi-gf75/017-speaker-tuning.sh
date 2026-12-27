@@ -1,6 +1,8 @@
 # title: MSI's own speaker tuning (Nahimic's correction for this model, run by PipeWire)
 # section: Speaker tuning (from MSI's Nahimic)
 # default: off
+# needs: [ -s ~/.local/share/msi-speakers/speakers.wav ] || ls ~/Downloads/*Nahimic3Restore*.zip || ls ~/Downloads/*Nahimic3Restore*.exe
+# needs-say: Optional. Put MSI's Nahimic 3 download (ad_Nahimic3RestoreExe....zip, from https://www.msi.com/Laptop/GF75-Thin-10SCXR/support, Driver) in Downloads, then check this computer again to be able to tick it.
 # after: Play something you know well. Compare: msi-speaker-tuning off, then msi-speaker-tuning on.
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
