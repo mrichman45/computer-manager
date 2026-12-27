@@ -472,6 +472,36 @@ Entries below are added automatically by Computer Manager when a problem it foun
 
 <!-- checkup:fix-log -->
 
+### 2026-12-26 · MSI GF75 Thin · MSI's own speaker tuning (Nahimic's correction for this model, run by PipeWire)
+- **Problem:** Missing: msi-speaker-tuning.service
+- **Fix:** MSI's own speaker tuning (Nahimic's correction for this model, run by PipeWire)
+- **More:** [MSI's own speaker tuning (Nahimic's correction for this model, run by PipeWire)](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Waywallen live wallpapers
+- **Problem:** Waywallen's Plasma wallpaper plugin isn't installed
+- **Fix:** Waywallen live wallpapers
+- **More:** [Waywallen live wallpapers](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Microsoft fonts for Office documents
+- **Problem:** Ttf-ms-win11-auto isn't installed
+- **Fix:** Microsoft fonts for Office documents
+- **More:** [Microsoft fonts for Office documents](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Webcam Switch: turn the camera on and off from the panel (stays off after a reboot)
+- **Problem:** Missing: webcam
+- **Fix:** Webcam Switch: turn the camera on and off from the panel (stays off after a reboot)
+- **More:** [Webcam Switch: turn the camera on and off from the panel (stays off after a reboot)](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Hibernation (16 GiB swapfile, resume from it)
+- **Problem:** There's no swapfile, so the laptop can't hibernate
+- **Fix:** Hibernation (16 GiB swapfile, resume from it)
+- **More:** [Hibernation (16 GiB swapfile, resume from it)](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Apps and settings found on this laptop
+- **Problem:** Removed apps are back: gcc-libs, libobjc.
+- **Fix:** Restored apps and settings found on this laptop
+- **More:** [Apps and settings found on this laptop](#also-set-up-on-this-laptop-found-by-computer-manager)
+
 ### 2026-12-26 · MSI GF75 Thin · Control this laptop from another computer over SSH
 - **Problem:** Not switched on: sshd
 - **Fix:** Control this laptop from another computer over SSH
