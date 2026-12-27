@@ -85,6 +85,7 @@ class Engine:
         self.cfg = guide.load_config()
         self.machine = detect(self.cfg.get("machine", ""))
         self.results, self.rev, self.when, self.notes = [], 0, 0, []
+        self.failed = []                                 # titles of the fixes the last plan couldn't finish
         self.fixed_by = {}
         self.job = None                                  # {"kind", "title", "running", "step", "of", "line", "rc"}
         self.log, self.dropped = [], 0
@@ -116,6 +117,9 @@ class Engine:
 
     def say(self, text):
         with self.lock:
+            if text.startswith(runner.FAILED):           # a fix that couldn't be finished; the line before it says so in words
+                self.failed.append(text[len(runner.FAILED):].strip())
+                return
             if text.startswith(runner.STEP):
                 count, _, what = text[len(runner.STEP):].strip().partition(" ")
                 n, of = count.split("/")
@@ -252,6 +256,7 @@ class Engine:
 
             def work():
                 self.job.update(of=len(plan.script), line="Preparing")
+                self.failed = []
                 notes, errors = runner.run_python_steps(plan)
                 for line in notes + errors:
                     self.say(line)
@@ -265,24 +270,28 @@ class Engine:
                 if plan.items:                           # look at everything again, so the page shows what's true now
                     self.job.update(step=0, of=0)
                     self.check_work()
-                self.job["line"] = self.outcome(rc, errors, stopped, plan.after)
+                self.job["line"] = self.outcome(rc, errors, stopped, plan.after_without(self.failed), self.failed, len(plan.items))
                 return rc
             self.start(kind, title, work)
             self.plan = None
 
     @staticmethod
-    def outcome(rc, errors, stopped, after):
+    def outcome(rc, errors, stopped, after, failed=(), count=0):
         """The card's line when a plan is done: which step failed, or what to do afterwards, one to a line.
-        After a failure the afterwards notes are left out: the steps they belong to may not have run."""
+        A fix that failed is named and its own afterwards note left out; the other fixes carried on."""
         n, of, what = stopped
+        notes = "Afterwards:\n" + "\n".join("• " + a for a in after) if after else ""
         if errors:
             return "Couldn't finish: " + errors[0] + ". Nothing after it was run; the output says more."
         if rc == 126 and not n:
             return "The password wasn't given, so nothing was changed."
+        if failed:
+            rest = " Everything else was done." if len(set(failed)) < count else ""
+            return "Couldn't finish: " + "; ".join(dict.fromkeys(failed)) + f".{rest} The output below says why." + ("\n" + notes if notes else "")
         if rc:
             return (f"Step {n} of {of} failed: {what}. The steps after it weren't run; the output below says why."
                     if n else f"It stopped with an error (exit {rc}); the output below says why.")
-        return "Afterwards:\n" + "\n".join("• " + a for a in after) if after else "Done."
+        return notes or "Done."
 
     # ---------- the stability test ----------
     def missing(self):

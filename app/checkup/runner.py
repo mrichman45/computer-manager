@@ -9,9 +9,9 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 
+from . import order
+from .order import FAILED, STEP          # noqa: F401  (used by engine.py and cli.py)
 from .root import RootSession
-
-STEP = "\x1eSTEP"
 
 
 @dataclass
@@ -19,6 +19,7 @@ class Plan:
     items: list                                       # [(Check, Result)] being fixed
     python_steps: list = field(default_factory=list)  # [(title, callable)]
     script: list = field(default_factory=list)        # command lines (see steps())
+    owners: list = field(default_factory=list)        # for each command, the titles of the fixes it belongs to
     after: list = field(default_factory=list)
     dangers: list = field(default_factory=list)
     previews: list = field(default_factory=list)
@@ -26,6 +27,10 @@ class Plan:
     @property
     def fixed_by(self):
         return {c.id: r.fix.summary for c, r in self.items}
+
+    def after_without(self, failed):
+        """What to do afterwards, for the fixes that worked"""
+        return list(dict.fromkeys(r.fix.after for c, r in self.items if r.fix.after and c.title not in failed))
 
     @property
     def needs_admin(self):
@@ -73,19 +78,21 @@ _INSTALL = re.compile(r"^sudo pacman -S --needed (.+)$")
 
 
 def _merge_pacman(lines):
-    """One system update + one install instead of many pacman runs, placed first."""
-    syu, pkgs, rest = False, [], []
-    for line in lines:
+    """[(command, its fix)] -> [(command, [its fixes])], with one system update + one install instead of many pacman runs, placed first."""
+    syu, pkgs, rest, who = False, [], [], []
+    for line, owner in lines:
         m = _SYU.match(line)
         if m:
             syu = True
+            who.append(owner)
             pkgs += [a for a in m.group(1).split() if a != "--needed"]
             continue
         m = _INSTALL.match(line)
         if m:
             pkgs += m.group(1).split()
+            who.append(owner)
             continue
-        rest.append(line)
+        rest.append((line, owner))
     pkgs = list(dict.fromkeys(pkgs))
     named = {p.split("/", 1)[1] for p in pkgs if "/" in p}
     pkgs = [p for p in pkgs if "/" in p or p not in named]
@@ -94,19 +101,21 @@ def _merge_pacman(lines):
         head = ["sudo pacman -Syu" + (" --needed " + " ".join(pkgs) if pkgs else "")]
     elif pkgs:
         head = ["sudo pacman -S --needed " + " ".join(pkgs)]
-    out, seen = [], set()
-    for line in rest:   # drop repeats, but reloads must run again after the files they reload
-        if line in seen and not _RELOAD.search(line):
+    out, seen = [], {}
+    for line, owner in rest:   # drop repeats, but reloads must run again after the files they reload
+        same = seen.get(line) if not _RELOAD.search(line) else out[-1] if out and out[-1][0] == line else None
+        if same:
+            same[1].append(owner)
             continue
-        if out and out[-1] == line:
-            continue
-        seen.add(line)
-        out.append(line)
+        seen[line] = (line, [owner])
+        out.append(seen[line])
     for pat in _ONCE_AT_END:   # e.g. restart audio once, after every audio file is in place
-        hits = [i for i, l in enumerate(out) if pat.search(l)]
+        hits = [i for i, (l, _) in enumerate(out) if pat.search(l)]
+        for i in hits[:-1]:
+            out[hits[-1]][1].extend(out[i][1])
         for i in reversed(hits[:-1]):
             del out[i]
-    return head + out
+    return [(l, list(dict.fromkeys(o))) for l, o in [(h, who) for h in head] + out]
 
 
 _ONCE_AT_END = [re.compile(r"systemctl --user restart pipewire")]
@@ -122,14 +131,15 @@ def build_plan(selected):
         f = r.fix
         if f.python:
             plan.python_steps.append((f"{c.title}: {f.summary}", f.python))
-        lines += f.script
+        lines += [(l, c.title) for l in f.script]
         if f.after and f.after not in plan.after:
             plan.after.append(f.after)
         if f.danger:
             plan.dangers.append(f"{c.title}: {f.danger}")
         if f.preview:
             plan.previews.append(f.preview)
-    plan.script = _merge_pacman(lines)
+    merged = _merge_pacman(lines)
+    plan.script, plan.owners = [l for l, _ in merged], [o for _, o in merged]
     return plan
 
 
@@ -148,22 +158,18 @@ def execute(plan, gui, on_line=print):
     """Run the plan's commands, streaming output to on_line. Returns the exit code."""
     if not plan.script:
         return 0
+    owners = plan.owners or [[] for _ in plan.script]
     if not plan.needs_admin:   # nothing needs a password: run here, as you
-        total = len(plan.script)
-        for n, line in enumerate(plan.script, 1):
-            on_line(f"{STEP} {n}/{total} user: {line}")
+        def do(line):
             p = subprocess.Popen(["bash", "-c", line], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  stdin=subprocess.DEVNULL, text=True, cwd=os.path.expanduser("~"), errors="replace")
             for out in p.stdout:
                 on_line(out.rstrip("\n"))
-            rc = p.wait()
-            if rc != 0:
-                on_line(f"This step failed (exit {rc}), so the steps after it were not run.")
-                return rc
-        return 0
+            return p.wait()
+        return order.run([("user", l, o, l) for l, o in zip(plan.script, owners)], do, on_line)
     session = RootSession.get(gui)
-    payload = [{"kind": k, ("cmd" if k in ("root", "user") else "dir" if k == "build" else "pkg"): v}
-               for k, v in steps(plan.script)]
+    payload = [{"kind": k, ("cmd" if k in ("root", "user") else "dir" if k == "build" else "pkg"): v, "owners": o}
+               for (k, v), o in zip(steps(plan.script), owners)]
     try:
         for line in session.request("run-plan", steps=payload):
             on_line(line)

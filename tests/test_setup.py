@@ -92,15 +92,18 @@ class Engine(Home):
         self.assertFalse(self.ask("apply", number=plan["number"])["ok"])              # a plan runs once
         self.assertFalse(self.ask("plan", ids=["step:hello"])["ok"])
 
-    def test_a_failing_step_stops_the_rest(self):
+    def test_a_failing_step_stops_only_itself(self):
+        put(f"{self.repo}/steps/test/030-later.sh", "# title: Later one\n# after: Look at it.\ncheck() {\n  [ -e $HOME/later ]\n}\n\napply() {\ntouch $HOME/later\n}\n")
+        put(f"{self.repo}/steps/test/020-extra.sh", get(f"{self.repo}/steps/test/020-extra.sh").replace("# default: off", "# default: off\n# after: Never said."))
         self.ask("machine", id="test-pc"); self.ask("check"); self.wait()
-        self.ask("apply", number=self.ask("plan", ids=["step:extra"])["plan"]["number"])
+        self.ask("apply", number=self.ask("plan", ids=["step:extra", "step:later"])["plan"]["number"])
         s = self.wait()
+        self.assertTrue(os.path.exists(f"{self.home}/later"))
         self.assertNotEqual(s["job"]["rc"], 0)
         self.assertFalse(os.path.exists(f"{self.home}/never"))
-        self.assertTrue(any("were not run" in l for l in s["log"]))
-        # the card says which step failed, not the afterwards notes of steps that never ran
-        self.assertRegex(s["job"]["line"], r"^Step 1 of \d+ failed: .+\. The steps after it weren't run")
+        self.assertTrue(any("carry on: Extra" in l for l in s["log"])); self.assertFalse(any("\x1e" in l for l in s["log"]))
+        # the card names the one that failed, without its afterwards note
+        self.assertEqual(s["job"]["line"], "Couldn't finish: Extra. Everything else was done. The output below says why.\nAfterwards:\n• Look at it.")
 
     def test_refused_password(self):
         put(f"{self.repo}/steps/test/010-hello.sh", "# title: Root thing\ncheck() {\n  false\n}\n\napply() {\nsudo touch /nope\n}\n")
@@ -184,6 +187,73 @@ print(json.dumps([sorted(f.id for f in d.scan(N(checks=[]), {{}})), asked]))
     def test_the_old_command(self):
         r = self.cli("machine", "--set", "test-pc")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("Test PC", r.stdout)
+
+
+SPLIT = """pkgbase = waywallen-display
+	makedepends = cmake
+	depends = vulkan-icd-loader
+
+pkgname = waywallen-display
+	depends = qt6-base>=6.5
+
+pkgname = plasma-wallpaper-waywallen
+	depends = libplasma
+	depends = waywallen-display=0.4.10
+
+pkgname = gnome-shell-extension-waywallen
+	depends = gnome-shell
+"""
+
+
+class Plans(unittest.TestCase):
+    def run_code(self, code, *args):
+        r = subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=APP, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_shared_commands_belong_to_every_fix_that_has_them(self):
+        got = self.run_code("""
+import json
+from checkup import runner, order
+m = runner._merge_pacman([("sudo pacman -S --needed a", "A"), ("systemctl --user restart pipewire", "A"), ("sudo pacman -S --needed b", "B"), ("x", "A"),
+                          ("x", "B"), ("systemctl --user restart pipewire", "B"), ("only c", "C")])
+ran = []
+rc = order.run([("user", l, o, l) for l, o in m], lambda l: ran.append(l) or (7 if l == "x" else 0), lambda t: None)
+print(json.dumps([m, ran, rc]))""")
+        self.assertEqual(got[0], [["sudo pacman -S --needed a b", ["A", "B"]], ["x", ["A", "B"]], ["systemctl --user restart pipewire", ["B", "A"]], ["only c", ["C"]]])
+        self.assertEqual(got[1:], [["sudo pacman -S --needed a b", "x", "only c"], 7])
+
+    def test_aur_package_built_together_with_others(self):
+        """The whole way with pretend programs: the right repository is cloned, and only what's wanted gets installed"""
+        got = self.run_code("""
+import json, os, sys, tempfile, importlib.util
+from importlib.machinery import SourceFileLoader
+l = SourceFileLoader("root", sys.argv[1] + "/checkup-root"); s = importlib.util.spec_from_loader("root", l); m = importlib.util.module_from_spec(s); l.exec_module(m)
+home, pkg, found = tempfile.mkdtemp(), "plasma-wallpaper-waywallen", []
+rpc = json.dumps({"results": [{"Name": pkg, "PackageBase": "waywallen-display"}]})
+class User:
+    def __init__(self, answer=(0, rpc)): self.home, self.env, self.answer = home, {}, answer
+    def expand(self, p): return p
+    def cmd(self, argv): return argv
+    def run(self, shell):
+        found.append(shell.split("clone ")[1].split("'")[1]); d = shell.split("'")[-2]; os.makedirs(d); open(d + "/PKGBUILD", "w").close(); return 0
+    def capture(self, argv, cwd=None):
+        if argv[0] == "curl": return (*self.answer, "")
+        if "--printsrcinfo" in argv: return 0, sys.argv[2], ""
+        files = [f"{cwd}/{n}-0.4.10-1-x86_64.pkg.tar.zst" for n in ("waywallen-display", pkg, "gnome-shell-extension-waywallen")]
+        for f in files: open(f, "w").close()
+        return 0, chr(10).join(files), ""
+m.stream = lambda cmd, **k: found.append([os.path.basename(c) for c in cmd]) or 0
+m.say = lambda t: None
+rc = m.aur(User(), pkg)
+bases = [m.aur_base(User(a), pkg) for a in ((22, ""), (0, "<html>"), (0, rpc.replace("waywallen-display", "../x")))]
+print(json.dumps([rc, found, bases, m.requirements("pkgbase = one\\n\\tdepends = a\\n\\npkgname = one\\n", "one")]))""", APP, SPLIT)
+        self.assertEqual(got[0], 0)
+        self.assertEqual(got[1][0], "https://aur.archlinux.org/waywallen-display.git")
+        self.assertEqual(got[1][1][4:], ["vulkan-icd-loader", "cmake", "libplasma", "qt6-base"])
+        self.assertEqual(got[1][3][3:], ["waywallen-display-0.4.10-1-x86_64.pkg.tar.zst", "plasma-wallpaper-waywallen-0.4.10-1-x86_64.pkg.tar.zst"])
+        self.assertEqual(got[2], ["plasma-wallpaper-waywallen"] * 3)
+        self.assertEqual(got[3], [["a"], ["one"]])
 
 
 class StepNeeds(unittest.TestCase):

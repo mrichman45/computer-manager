@@ -108,9 +108,19 @@ def cmd_setup(args, cfg):
     if plan.needs_admin:
         print("\nYou'll be asked for your password once.")
     guide.remember_fixes(machine, plan.fixed_by)
-    rc = runner.execute(plan, False, on_line=print_step)
-    if rc == 0 and plan.after:
-        print("\nAfterwards: " + " ".join(plan.after))
+    failed = []
+
+    def show_line(line):
+        if line.startswith(runner.FAILED):
+            failed.append(line[len(runner.FAILED):].strip())
+        else:
+            print_step(line)
+    rc = runner.execute(plan, False, on_line=show_line)
+    if failed:
+        print(paint(FAIL, "\nCouldn't finish: " + "; ".join(dict.fromkeys(failed))))
+    after = plan.after_without(failed)
+    if (rc == 0 or failed) and after:
+        print("\nAfterwards: " + " ".join(after))
 
     print("\nChecking again...\n")
     results = run_checks(Context(machine, gui=False, cfg=cfg), cfg.get("ignored", []))
@@ -128,7 +138,7 @@ def print_step(line):
     if line.startswith(runner.STEP):
         parts = line[len(runner.STEP):].strip().split(" ", 2)
         print(paint(INFO, f"\n[{parts[0]}] $ {runner.display(parts[2].split(': ', 1)[-1]) if len(parts) > 2 else ''}"))
-    else:
+    elif not line.startswith(runner.FAILED):
         print("  " + line)
 
 

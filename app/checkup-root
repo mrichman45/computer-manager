@@ -23,17 +23,17 @@ import pwd
 import re
 import subprocess
 import sys
+import urllib.parse
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-from checkup import smart as drives          # noqa: E402  (standard library only)
+from checkup import order, smart as drives   # noqa: E402  (standard library only)
 STRESS = os.path.join(HERE, "cm-stress")
 
 STD_PATH = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin"
 os.environ["PATH"] = STD_PATH
 os.environ["LC_ALL"] = "C.UTF-8"
 END = "\x1eEND"
-STEP = "\x1eSTEP"
 
 KLOG_PATTERN = re.compile(
     r"mce:|machine check|hardware error|pcie bus error|aer:|nvrm: xid|amdgpu.*(timeout|ring .* reset)|i/o error|segfault",
@@ -157,7 +157,29 @@ def noconfirm(cmd):
     return cmd
 
 
-def build(user, directory):
+def requirements(srcinfo, want=""):
+    """What to install before building, from makepkg --printsrcinfo. An AUR package can be one of several built together (a split
+    package): then only the requirements of the one that's wanted and of the others it needs, never of e.g. a GNOME version.
+    Returns (packages from the repositories, names to install from what gets built; empty = all)."""
+    make, run, parts, now = [], [], {}, None
+    for line in srcinfo.splitlines():
+        m = re.match(r"\s*(pkgname|depends|makedepends)\s*=\s*([^<>=\s]+)", line)
+        if not m:
+            continue
+        if m[1] == "pkgname":
+            now = parts.setdefault(m[2], [])
+        elif m[1] == "makedepends":
+            make.append(m[2])
+        else:
+            (run if now is None else now).append(m[2])
+    take = [want] if want in parts else list(parts)
+    for name in take:                                  # grows while it's read: the ones it needs, and theirs
+        take += [d for d in parts[name] if d in parts and d not in take]
+    deps = run + make + [d for name in take for d in parts[name]]
+    return [d for d in dict.fromkeys(deps) if d not in parts], take if want in parts else []
+
+
+def build(user, directory, want=""):
     d = user.expand(directory)
     if not os.path.isfile(os.path.join(d, "PKGBUILD")):
         say(f"No PKGBUILD in {d}")
@@ -166,12 +188,7 @@ def build(user, directory):
     if rc != 0:
         say(err)
         return rc
-    deps = []
-    for line in info.splitlines():
-        m = re.match(r"\s*(depends|makedepends)\s*=\s*([^<>=\s]+)", line)
-        if m:
-            deps.append(m.group(2))
-    deps = list(dict.fromkeys(deps))
+    deps, take = requirements(info, want)
     if deps:
         say(f"Installing build requirements: {' '.join(deps)}")
         rc = stream(["pacman", "-S", "--needed", "--noconfirm"] + deps)
@@ -182,7 +199,8 @@ def build(user, directory):
     if rc != 0:
         return rc
     rc, listing, err = user.capture(["makepkg", "--packagelist"], cwd=d)
-    pkgs = [p for p in listing.split() if os.path.exists(p) and "-debug-" not in os.path.basename(p)]
+    pkgs = [p for p in listing.split() if os.path.exists(p) and "-debug-" not in os.path.basename(p)
+            and (not take or os.path.basename(p).rsplit("-", 3)[0] in take)]
     if not pkgs:
         say("makepkg didn't produce a package.")
         return 1
@@ -190,16 +208,28 @@ def build(user, directory):
     return stream(["pacman", "-U", "--noconfirm"] + pkgs)
 
 
+def aur_base(user, pkg):
+    """The name of the AUR repository a package is in: packages built together share one, with another name
+    (plasma-wallpaper-waywallen is in waywallen-display). Cloning a wrong name gives an empty folder, not an error."""
+    rc, text, _ = user.capture(["curl", "-fsS", "-g", "--max-time", "20", f"https://aur.archlinux.org/rpc/v5/info?arg[]={urllib.parse.quote(pkg)}"])
+    try:
+        base = next((r["PackageBase"] for r in json.loads(text)["results"] if r["Name"] == pkg), pkg) if rc == 0 else pkg
+    except (ValueError, KeyError, TypeError):
+        return pkg
+    return base if re.fullmatch(r"[a-z0-9@_+][a-z0-9@._+-]*", str(base)) else pkg
+
+
 def aur(user, pkg):
     if not re.fullmatch(r"[a-z0-9@._+-]+", pkg):
         say(f"Not an AUR package name: {pkg}")
         return 2
-    d = os.path.join(user.home, ".cache/computer-manager/aur", pkg)
+    base = aur_base(user, pkg)
+    d = os.path.join(user.home, ".cache/computer-manager/aur", base)
     if os.path.isdir(os.path.join(d, ".git")):
         rc = user.run(f"git -C '{d}' pull --ff-only")
     else:
-        rc = user.run(f"mkdir -p '{os.path.dirname(d)}' && git clone 'https://aur.archlinux.org/{pkg}.git' '{d}'")
-    return rc if rc != 0 else build(user, d)
+        rc = user.run(f"mkdir -p '{os.path.dirname(d)}' && git clone 'https://aur.archlinux.org/{base}.git' '{d}'")
+    return rc if rc != 0 else build(user, d, pkg)
 
 
 def probe(scripts):
@@ -221,25 +251,20 @@ def probe(scripts):
 
 def run_plan(steps, uid):
     user = User(uid)
-    for n, step in enumerate(steps, 1):
+
+    def do(step):
         kind = step.get("kind")
-        what = step.get("cmd") or step.get("dir") or step.get("pkg") or ""
-        say(f"{STEP} {n}/{len(steps)} {kind}: {what}")
         if kind == "root":
-            rc = stream(["bash", "-c", noconfirm(step["cmd"])], cwd="/")
-        elif kind == "user":
-            rc = user.run(step["cmd"])
-        elif kind == "build":
-            rc = build(user, step["dir"])
-        elif kind == "aur":
-            rc = aur(user, step["pkg"])
-        else:
-            say(f"Unknown step: {kind}")
-            rc = 2
-        if rc != 0:
-            say(f"This step failed (exit {rc}), so the steps after it were not run.")
-            return rc
-    return 0
+            return stream(["bash", "-c", noconfirm(step["cmd"])], cwd="/")
+        if kind == "user":
+            return user.run(step["cmd"])
+        if kind == "build":
+            return build(user, step["dir"])
+        if kind == "aur":
+            return aur(user, step["pkg"])
+        say(f"Unknown step: {kind}")
+        return 2
+    return order.run([(s.get("kind"), s.get("cmd") or s.get("dir") or s.get("pkg") or "", s.get("owners") or [], s) for s in steps], do, say)
 
 
 # ---------------------------------------------------------------- session
