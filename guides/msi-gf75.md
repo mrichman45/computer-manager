@@ -458,16 +458,6 @@ there. Digits never get a longer limit, so the 77 in "177" stays.
 
 Computer Manager found these on the laptop and added them to its profile, so **My setup** redoes them after a reinstall. Remove anything you don't want with **Found on this computer** on the My setup page.
 
-**Removed after installing**
-```bash
-sudo pacman -Rns gcc-libs libobjc
-```
-
-**Services**
-```bash
-sudo systemctl enable --now key-debounce.service
-```
-
 **Groups** (log out and back in afterwards)
 ```bash
 sudo usermod -aG nopasswdlogin <your-username>

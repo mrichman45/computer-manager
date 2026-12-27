@@ -147,6 +147,8 @@ print(json.dumps([sorted(f.id for f in d.scan(N(checks=[]), {{}})), asked]))
         self.assertEqual(found, ["aur:yours-truly", "packages:krita", "services:hand.service", "services:theirs.service"])
         self.assertEqual(len(asked), 1); self.assertIn("arg%5B%5D=mousewright&arg%5B%5D=yours-truly", asked[0])
         self.assertEqual(scan("offline")[0], ["packages:krita", "services:hand.service"])       # nothing guessed; found next time
+        code = code.replace("removed_by_you = lambda: set()", "removed_by_you = lambda: {'gcc-libs', 'libobjc', 'libreoffice-fresh', 'gone'}").replace('{"base"}', '{"base", "gcc-libs", "libobjc", "libreoffice-fresh", "gone"}')
+        self.assertEqual([i for i in scan("online")[0] if i.startswith("remove")], ["remove:gone", "remove:libreoffice-fresh"])   # no libraries
 
     def test_guide_sections(self):
         self.ask("machine", id="test-pc")
@@ -254,6 +256,25 @@ print(json.dumps([rc, found, bases, m.requirements("pkgbase = one\\n\\tdepends =
         self.assertEqual(got[1][3][3:], ["waywallen-display-0.4.10-1-x86_64.pkg.tar.zst", "plasma-wallpaper-waywallen-0.4.10-1-x86_64.pkg.tar.zst"])
         self.assertEqual(got[2], ["plasma-wallpaper-waywallen"] * 3)
         self.assertEqual(got[3], [["a"], ["one"]])
+
+
+class Steps(unittest.TestCase):
+    def test_every_command_stands_on_its_own(self):
+        """apply() runs one line at a time, each in a shell of its own: no if, loop or function over several lines, no return"""
+        code = """
+import json, pathlib, sys
+from checkup import runner, steps
+print(json.dumps([[str(p), k, v] for p in sorted(pathlib.Path(sys.argv[1]).glob("*/[0-9]*.sh")) for k, v in runner.steps(steps.parse(p).apply)]))"""
+        r = subprocess.run([sys.executable, "-c", code, f"{ROOT}/steps"], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=APP))
+        commands = json.loads(r.stdout)
+        self.assertGreater(len(commands), 100)
+        wrong = []
+        for path, kind, line in commands:
+            if kind in ("root", "user"):
+                c = subprocess.run(["bash", "-n", "-c", line], capture_output=True, text=True)
+                if c.returncode or "\\nreturn" in line or line.split()[0] in ("return", "local"):
+                    wrong.append(f"{path}: {line}: {c.stderr.strip()}")
+        self.assertEqual(wrong, [])
 
 
 class SpeakerTuning(Home):

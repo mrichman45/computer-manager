@@ -112,6 +112,9 @@ below were written before that: the app, paths, units and commands in them have 
   Also 1.2.3 (Waywallen on the MSI, same day): `checkup/order.py` runs a plan for both runner.py and checkup-root. Each command has its fixes as owners, a failure skips
   only the rest of those and the others carry on (three single failures had each blocked the whole setup); commands without owners (sharing the guides) still stop.
   `@aur PKG` looks up the package's PackageBase (split packages; cloning a wrong name gives an empty folder), and installs only PKG and the others built with it that it needs.
+- 1.2.4: the MSI's HyprKWin step had an `if` over several lines; `apply()` runs line by line, each in its own shell, so it could never work (MSI, 2026-12-26). A test now
+  runs every step's commands through `bash -n` one by one. Libraries are never recorded or acted on as "removed apps" (`discover.LIBRARY`): the MSI's
+  scan had `gcc-libs` and `libobjc`, most likely leftovers of Arch's split of gcc-libs.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

@@ -255,13 +255,6 @@
     "extras": {
       "groups": [
         "nopasswdlogin"
-      ],
-      "remove": [
-        "gcc-libs",
-        "libobjc"
-      ],
-      "services": [
-        "key-debounce.service"
       ]
     }
   },

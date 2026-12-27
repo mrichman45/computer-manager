@@ -10,11 +10,7 @@ check() {
 }
 
 apply() {
-  # Pull the latest code before every install, then install with Hyprland mode off.
-  if [ -d "$HOME/hyprkwin-src/.git" ]; then
-    git -C "$HOME/hyprkwin-src" pull --ff-only || return 1
-  else
-    git clone https://github.com/mrichman45/hyprkwin "$HOME/hyprkwin-src" || return 1
-  fi
-  (cd "$HOME/hyprkwin-src" && ./install.sh --off)
+# The latest code before every install; Hyprland mode stays off.
+if [ -d ~/hyprkwin-src/.git ]; then git -C ~/hyprkwin-src pull --ff-only; else git clone https://github.com/mrichman45/hyprkwin ~/hyprkwin-src; fi
+cd ~/hyprkwin-src && ./install.sh --off
 }

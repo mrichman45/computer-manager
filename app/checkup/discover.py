@@ -33,7 +33,9 @@ KNOWN_PACKAGES = {
 }
 MANAGED = re.compile(r"^(linux|linux-cachyos.*|nvidia.*|lib32-nvidia.*|cachyos-.*|chwd|mkinitcpio.*|"
                      r".*-headers|limine.*|grub|systemd-boot.*|intel-ucode|amd-ucode|.*-firmware.*)$")
-KNOWN_SERVICES = {"nordvpnd.service", "webcam-settings.service", "tas2781-fix.service",
+# Libraries come and go with updates and get cleaned up as leftovers (Arch split gcc-libs in 2026): never "an app you removed"
+LIBRARY = re.compile(r"^(lib(?!re)|lib32-|gcc|glibc)|-libs$")
+KNOWN_SERVICES = {"key-debounce.service", "nordvpnd.service", "webcam-settings.service", "tas2781-fix.service",
                   "legion-system.service", "legion-session.service", "steam-power-watch.service",
                   "gpu-app-auto.service", "gpu-app-auto.path", "ntfs-autofix.service",
                   "legiond.service", "legiond-onresume.service", "laptop-control.service",
@@ -143,7 +145,7 @@ def scan(machine, extras, ignored=()):
             else:
                 add("packages", p, f"{p} (installed after setup)")
         for p in sorted((baseline & removed_by_you()) - installed):
-            if p in KNOWN_PACKAGES or MANAGED.match(p):
+            if p in KNOWN_PACKAGES or MANAGED.match(p) or LIBRARY.search(p):
                 continue
             add("remove", p, f"{p} (removed after setup)")
 
@@ -203,6 +205,7 @@ def merged_extras(profile_extras, machine_id):
             out["shell"] = local.get("shell") or out["shell"]
         else:
             out[k] = list(dict.fromkeys(out[k] + local.get(k, [])))
+    out["remove"] = [p for p in out["remove"] if not LIBRARY.search(p)]      # recorded before 1.2.4: never act on it
     return out
 
 

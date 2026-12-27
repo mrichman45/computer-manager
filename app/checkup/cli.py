@@ -137,7 +137,7 @@ def cmd_setup(args, cfg):
 def print_step(line):
     if line.startswith(runner.STEP):
         parts = line[len(runner.STEP):].strip().split(" ", 2)
-        print(paint(INFO, f"\n[{parts[0]}] $ {runner.display(parts[2].split(': ', 1)[-1]) if len(parts) > 2 else ''}"))
+        print(paint(INFO, f"\n[{parts[0]}] $ {runner.display(parts[2]) if len(parts) > 2 else ''}"))
     elif not line.startswith(runner.FAILED):
         print("  " + line)
 
