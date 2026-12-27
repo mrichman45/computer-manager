@@ -251,7 +251,19 @@
       "cpu": 95,
       "gpu": 87
     },
-    "steps": "steps/msi-gf75"
+    "steps": "steps/msi-gf75",
+    "extras": {
+      "groups": [
+        "nopasswdlogin"
+      ],
+      "remove": [
+        "gcc-libs",
+        "libobjc"
+      ],
+      "services": [
+        "key-debounce.service"
+      ]
+    }
   },
   "hp-17": {
     "label": "HP Laptop 17 (Celeron N4120)",

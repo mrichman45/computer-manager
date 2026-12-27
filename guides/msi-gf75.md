@@ -453,8 +453,129 @@ there. Digits never get a longer limit, so the 77 in "177" stays.
 
 ---
 
+<!-- checkup:found:start -->
+## Also set up on this laptop (found by Computer Manager)
+
+Computer Manager found these on the laptop and added them to its profile, so **My setup** redoes them after a reinstall. Remove anything you don't want with **Found on this computer** on the My setup page.
+
+**Removed after installing**
+```bash
+sudo pacman -Rns gcc-libs libobjc
+```
+
+**Services**
+```bash
+sudo systemctl enable --now key-debounce.service
+```
+
+**Groups** (log out and back in afterwards)
+```bash
+sudo usermod -aG nopasswdlogin <your-username>
+```
+<!-- checkup:found:end -->
+
+---
+
 ## Fix log
 
 Entries below are added automatically by Computer Manager when a problem it found has been fixed.
 
 <!-- checkup:fix-log -->
+
+### 2026-12-26 · MSI GF75 Thin · Control this laptop from another computer over SSH
+- **Problem:** Not switched on: sshd
+- **Fix:** Control this laptop from another computer over SSH
+- **More:** [Control this laptop from another computer over SSH](#set-up-this-laptop-the-guide-s-steps)
+
+
+
+### 2026-12-26 · MSI GF75 Thin · USB drives auto-mount
+- **Problem:** KDE isn't set to auto-mount USB drives.
+- **Fix:** Turned on KDE's USB drive auto-mounting
+- **More:** [USB drives auto-mount](#usb-automount)
+
+### 2026-12-26 · MSI GF75 Thin · Built-in mic: fan noise removed
+- **Problem:** Missing packages: noise-suppression-for-voice
+- **Fix:** Built-in mic: fan noise removed
+- **More:** [Built-in mic: fan noise removed](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Bluetooth calls without static (mSBC off)
+- **Problem:** Missing: 51-no-msbc.conf
+- **Fix:** Bluetooth calls without static (mSBC off)
+- **More:** [Bluetooth calls without static (mSBC off)](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Bigger audio buffer for every app (no hiccups in games)
+- **Problem:** Missing: 60-min-buffer.conf
+- **Fix:** Bigger audio buffer for every app (no hiccups in games)
+- **More:** [Bigger audio buffer for every app (no hiccups in games)](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · NTFS flash drives: repair tools and fallback driver
+- **Problem:** Missing packages: ntfs-3g ntfsprogs
+- **Fix:** NTFS flash drives: repair tools and fallback driver
+- **More:** [NTFS flash drives: repair tools and fallback driver](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · MSI fan, power and battery driver (full msi-ec, built for this laptop)
+- **Problem:** Missing packages: dkms
+- **Fix:** MSI fan, power and battery driver (full msi-ec, built for this laptop)
+- **More:** [MSI fan, power and battery driver (full msi-ec, built for this laptop)](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Gaming stack: Steam, Heroic, Lutris, MangoHud, proton-cachyos, GE-Proton
+- **Problem:** Missing packages: cachyos-gaming-meta cachyos-gaming-applications umu-launcher
+- **Fix:** Gaming stack: Steam, Heroic, Lutris, MangoHud, proton-cachyos, GE-Proton
+- **More:** [Gaming stack: Steam, Heroic, Lutris, MangoHud, proton-cachyos, GE-Proton](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Bigger NVIDIA shader cache
+- **Problem:** NVIDIA's shader cache is at its small default
+- **Fix:** Bigger NVIDIA shader cache
+- **More:** [Bigger NVIDIA shader cache](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Game GPU switcher (Meta+Alt+G: auto, Intel, NVIDIA)
+- **Problem:** Missing: intel-run gpu-run steam-gpu steam-restart gpu-mode-cycle gpu-mode
+- **Fix:** Game GPU switcher (Meta+Alt+G: auto, Intel, NVIDIA)
+- **More:** [Game GPU switcher (Meta+Alt+G: auto, Intel, NVIDIA)](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Game GPU widget for the panel
+- **Problem:** The Game GPU widget isn't installed
+- **Fix:** Game GPU widget for the panel
+- **More:** [Game GPU widget for the panel](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · msi-session: headset switching, call mode, weekly update reminder
+- **Problem:** Missing packages: noise-suppression-for-voice
+- **Fix:** msi-session: headset switching, call mode, weekly update reminder
+- **More:** [msi-session: headset switching, call mode, weekly update reminder](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Keyboard filter: no more double letters from worn switches, on any keyboard you connect
+- **Problem:** Missing: key-debounce
+- **Fix:** Keyboard filter: no more double letters from worn switches, on any keyboard you connect
+- **More:** [Keyboard filter: no more double letters from worn switches, on any keyboard you connect](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Kup backups
+- **Problem:** Missing packages: kup bup
+- **Fix:** Kup backups
+- **More:** [Kup backups](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Printing and scanning
+- **Problem:** Missing packages: cups-browsed print-manager sane-airscan skanpage
+- **Fix:** Printing and scanning
+- **More:** [Printing and scanning](#set-up-this-laptop-the-guide-s-steps)
+
+### 2026-12-26 · MSI GF75 Thin · Everyday apps: LibreOffice, Discord, Spotify
+- **Problem:** Missing packages: libreoffice-fresh discord spotify-launcher
+- **Fix:** Everyday apps: LibreOffice, Discord, Spotify
+- **More:** [Everyday apps: LibreOffice, Discord, Spotify](#set-up-this-laptop-the-guide-s-steps)
+
+
+
+### 2026-12-26 · MSI GF75 Thin · Google Chrome
+- **Problem:** Google-chrome isn't installed
+- **Fix:** Google Chrome
+- **More:** [Google Chrome](#set-up-this-laptop-the-guide-s-steps)
+
+
+
+### 2026-12-26 · MSI GF75 Thin · fastfetch greeting in fish
+- **Problem:** Fastfetch isn't set to run when a terminal opens.
+- **Fix:** Repaired the fastfetch greeting in fish
+- **More:** [fastfetch greeting in fish](#fastfetch)
+
+
