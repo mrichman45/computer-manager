@@ -256,23 +256,22 @@ print(json.dumps([rc, found, bases, m.requirements("pkgbase = one\\n\\tdepends =
         self.assertEqual(got[3], [["a"], ["one"]])
 
 
-class StepNeeds(unittest.TestCase):
-    def test_speaker_tuning_waits_for_msis_download(self):
-        code = """
-import types, pathlib, os, sys
-from checkup import checks, steps
-step = steps.parse(pathlib.Path(sys.argv[1]))
-ctx = types.SimpleNamespace(step_vals={"HOME": os.environ["HOME"], "USER": "me"}, step_root={})
-r = checks.step_check(step).func(ctx)
-print(bool(r.fix), "Nahimic" in r.manual)
-"""
-        with tempfile.TemporaryDirectory() as home:
-            def ask():
-                return subprocess.run([sys.executable, "-c", code, f"{ROOT}/steps/msi-gf75/017-speaker-tuning.sh"], capture_output=True, text=True,
-                                      env=dict(os.environ, HOME=home, PYTHONPATH=APP)).stdout.split()
-            self.assertEqual(ask(), ["False", "True"])
-            put(f"{home}/Downloads/ad_Nahimic3RestoreExe_1.zip", "x")
-            self.assertEqual(ask()[0], "True")
+class SpeakerTuning(Home):
+    """The MSI step's download line: a wrong file is never used, and a copy in Downloads is the way out"""
+    def go(self, body, sha_ok):
+        put(f"{self.home}/.local/bin/msi-speaker-ir", f'#!/bin/sh\necho "ir $1" >> {self.home}/ran\n', 0o755)
+        self.fake("curl", f'while [ "$1" != -o ]; do shift; done; {body}')
+        self.fake("sha256sum", f"cat >/dev/null; exit {0 if sha_ok else 1}")
+        line = next(l for l in get(f"{ROOT}/steps/msi-gf75/017-speaker-tuning.sh").splitlines() if "download.msi.com" in l)
+        subprocess.run(["bash", "-c", line], env=dict(self.env, R=self.t), capture_output=True)
+        ran = get(f"{self.home}/ran").split("\n")[:-1]
+        os.remove(f"{self.home}/ran")
+        return ran
+
+    def test_download(self):
+        self.assertEqual(self.go('echo x > "$2"', True), [f"ir {self.t}/nahimic.zip"])
+        self.assertEqual(self.go('echo x > "$2"', False), ["ir "])
+        self.assertEqual(self.go("exit 22", True), ["ir "])
 
 
 class Guides(unittest.TestCase):

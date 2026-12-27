@@ -357,10 +357,9 @@ On Windows, Nahimic corrects this model's speakers: it removes bass they can't p
 peak around 1 kHz by 10 dB and lifts the treble. Step `speaker-tuning` (optional) reads that same filter out of MSI's
 download and lets PipeWire run it. MSI's files stay on the laptop; this repo only has the reader.
 
-1. Put MSI's **Nahimic 3** download (`ad_Nahimic3RestoreExe....zip`, under **Driver** on the [GF75 Thin 10SCXR support page](https://www.msi.com/Laptop/GF75-Thin-10SCXR/support)) in Downloads.
-   Keep its name as it is, and leave it zipped.
-2. In Computer Manager, on **My setup**, press **Check this computer**, tick **MSI's own speaker tuning** and apply it.
-   Until the download is there, the step is listed under what to do by hand and can't be ticked.
+1. In Computer Manager, on **My setup**, tick **MSI's own speaker tuning** and apply it. It downloads the file from MSI (7 MB) and checks it.
+2. If MSI's server doesn't answer: get **Nahimic driver** 1.6.3.0 yourself, under **Driver** → **Audio** on the
+   [GF75 Thin 10SCXR support page](https://www.msi.com/Laptop/GF75-Thin-10SCXR/support?sub_product=GF75-Thin-10SCXR#driver). Leave it zipped in Downloads, then apply again.
 3. Compare: `msi-speaker-tuning off`, then `msi-speaker-tuning on`. `msi-speaker-tuning status` says what it's doing.
 
 It only works on the built-in speakers. The headphone jack shares their sound card, so a small background service

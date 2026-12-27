@@ -107,8 +107,8 @@ below were written before that: the app, paths, units and commands in them have 
   (the MSI's setup showed every step's notes run together under "it stopped with a problem", 2026-12-26). On success the notes are one to a line.
 - 1.2.2: the MSI and Legion gaming steps build `proton-ge-custom-bin` with `@aur`: CachyOS dropped GE-Proton from its repositories in 2026, so the one
   pacman install of every step's packages failed with "target not found" (MSI, 2026-12-26). The owner chose the AUR over proton-cachyos only.
-- 1.2.3: a step can say what it `needs` (steps.py): while that test fails it's shown as something to do by hand and can't be ticked. The MSI's speaker tuning
-  was offered without MSI's Nahimic download, failed, and stopped every step after it (2026-12-26). Use it for any step that waits for a file of the owner's.
+- 1.2.3: the MSI's speaker tuning gets MSI's Nahimic download itself (address and SHA-256 from its support page, 2026-12-26); until then it was offered without the
+  file, failed, and stopped every step after it. The support page only works with `?sub_product=`.
   Also 1.2.3 (Waywallen on the MSI, same day): `checkup/order.py` runs a plan for both runner.py and checkup-root. Each command has its fixes as owners, a failure skips
   only the rest of those and the others carry on (three single failures had each blocked the whole setup); commands without owners (sharing the guides) still stop.
   `@aur PKG` looks up the package's PackageBase (split packages; cloning a wrong name gives an empty folder), and installs only PKG and the others built with it that it needs.
