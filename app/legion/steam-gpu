@@ -9,7 +9,8 @@ export MANGOHUD=1   # MangoHud only in games, not every app
 gpu=$("$HOME/.local/bin/gpu-run" --which)
 echo "$gpu" > "$HOME/.config/gpu-mode-steam"
 if [ "$gpu" = nvidia ]; then
-  unset VK_LOADER_DRIVERS_SELECT
+  # started from an app that runs through intel-run: drop what it set, or every game Steam starts gets the Intel GPU
+  unset VK_ICD_FILENAMES VK_DRIVER_FILES DRI_PRIME MESA_VK_DEVICE_SELECT __GLX_VENDOR_LIBRARY_NAME VK_LOADER_DRIVERS_SELECT DXVK_FILTER_DEVICE_NAME VKD3D_FILTER_DEVICE_NAME
   export __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only
   exec /usr/bin/steam -cef-disable-gpu "$@"
 fi

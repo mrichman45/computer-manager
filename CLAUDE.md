@@ -118,6 +118,8 @@ below were written before that: the app, paths, units and commands in them have 
 - 1.2.5: `checkup/pull.py` brings in GitHub's version for `self_update()` and `guide --sync`: every check writes to the guide and machines.json inside the clone, so `git pull`
   refused and a rebase conflicted (MSI, 2026-12-26, three times). It merges by meaning (fix-log entries, JSON), leaves the result uncommitted on top of origin/main, and
   keeps how it was in `refs/computer-manager/before-update`. `computerctl self update` runs in the terminal it's typed in; `desk.terminal()` also takes Alacritty and others.
+- 1.2.6: `steam-gpu` clears everything `intel-run` sets, as `game-gpu` already did. Started from an app that runs through intel-run, Steam kept `DXVK_FILTER_DEVICE_NAME=Intel` and gave
+  every Proton game the Intel GPU, while `gpu-mode-steam` said nvidia (Legion, 2026-12-26).
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

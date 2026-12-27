@@ -638,6 +638,33 @@ class SteamShortcuts(unittest.TestCase):
         self.assertEqual(self.exec_line(p), "Exec=steam steam://rungameid/41")
 
 
+class SteamGpu(unittest.TestCase):
+    """steam-gpu on the charger, started from an app that intel-run keeps on the Intel GPU (Legion, 2026-12-26)."""
+    def environment(self, gpu):
+        home = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, home)
+        os.makedirs(f"{home}/.local/bin"); os.makedirs(f"{home}/.config"); os.makedirs(f"{home}/bin")
+        put(f"{home}/steam-gpu", get(f"{APP}/legion/steam-gpu").replace("/usr/bin/steam", f"{home}/bin/fake-steam"))
+        shutil.copy(os.path.join(os.path.dirname(HERE), "steps/legion-i9/files/intel-run/intel-run"), f"{home}/.local/bin/intel-run")
+        for f, does in ((".local/bin/gpu-run", f"echo {gpu}"), ("bin/pgrep", "exit 1"), ("bin/fake-steam", "env")):
+            put(f"{home}/{f}", "#!/bin/sh\n" + does)
+        for f in ("steam-gpu", ".local/bin/intel-run", ".local/bin/gpu-run", "bin/pgrep", "bin/fake-steam"):
+            os.chmod(f"{home}/{f}", 0o755)
+        out = subprocess.run([f"{home}/.local/bin/intel-run", f"{home}/steam-gpu"], capture_output=True, text=True, timeout=30,
+                             env=dict(os.environ, HOME=home, PATH=f"{home}/bin:{os.environ['PATH']}", __EGL_VENDOR_LIBRARY_FILENAMES="mesa.json"))
+        return dict(l.split("=", 1) for l in out.stdout.splitlines() if "=" in l)
+
+    def test_charger_drops_the_intel_settings(self):
+        e = self.environment("nvidia")
+        self.assertEqual((e["__VK_LAYER_NV_optimus"], e["__NV_PRIME_RENDER_OFFLOAD"], e["MANGOHUD"]), ("NVIDIA_only", "1", "1"))
+        for name in ("DXVK_FILTER_DEVICE_NAME", "VKD3D_FILTER_DEVICE_NAME", "VK_LOADER_DRIVERS_SELECT", "__GLX_VENDOR_LIBRARY_NAME"):
+            self.assertNotIn(name, e)
+        self.assertEqual(e["__EGL_VENDOR_LIBRARY_FILENAMES"], "mesa.json")                  # Steam's own window stays on Intel
+
+    def test_battery_keeps_them(self):
+        e = self.environment("intel")
+        self.assertEqual((e["DXVK_FILTER_DEVICE_NAME"], e["VK_LOADER_DRIVERS_SELECT"]), ("Intel", "*intel*"))
+
+
 class LegionServices(LegionBase):
     """0.6.0: legion-system, legion-power, legion-session and the GPU tools move here from stability-tester."""
     def old_services(self, **edit):
