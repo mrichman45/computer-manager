@@ -129,6 +129,8 @@ below were written before that: the app, paths, units and commands in them have 
   know the old name. Gearwright leaves a link `/usr/local/bin/mousewright`, which answers `--version` with the old name.
 - 1.2.10: `install-gearwright` takes Gearwright from its GitHub releases (public since 2026-12-28) when that is newer than what's in Downloads or installed. The file in a
   release is the plain build; the owner's own copy has his device pictures inside and must never be uploaded.
+- 1.2.11: 1.2.6's fix on the MSI: its step `gpu-switch` installed an older script than the one in its guide page, without `nvidia-run` and with those leftovers. Its check now finds the
+  old `steam-gpu`; a MangoHud line added to the launchers is kept. Not tried on the MSI yet.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
