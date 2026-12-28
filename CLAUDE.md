@@ -123,6 +123,8 @@ below were written before that: the app, paths, units and commands in them have 
 - 1.2.7: the Legion's step `pad-control` became `mousewright`: Pad Control is part of Mousewright since its 0.11.0. The old step counted `/usr/local/lib/pad-control` as an
   old copy and deleted it, which is where Mousewright keeps the controllers' service now. Mousewright has no repo yet, so `install-mousewright` takes the newest `mousewright*.run`
   in Downloads, else runs the installed one's `install` again. That removes the pad-control package and keeps `/etc/pad-control`. Not yet tried on the Legion.
+- 1.2.8: `kcm-webcam` is out on the Legion and wherever Mousewright 0.14.0 or later is (`webcams_in_mousewright()`): it sets webcams of every brand, and two programs
+  restoring settings undid each other. The checks then offer to remove the page instead of installing it. The V14 and the HP keep it while they have no Mousewright.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

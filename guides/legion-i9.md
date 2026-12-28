@@ -343,14 +343,16 @@ collects the facts behind each step without changing anything (your username is 
 3. Test with `guvcview`. Only one app can use the camera at a time.
 
 <a id="kcm-webcam"></a>
-### Webcam settings page in System Settings
+### Webcam settings: Mousewright
 
-Installed from [kcm-webcam](https://github.com/mrichman45/kcm-webcam). Settings saved with **Apply** are
-restored at login and when the camera switch is turned back on, as long as the service is enabled:
+Open **Mousewright**, pick the webcam and set brightness, exposure and the rest under **Picture**; **Show** gives a live picture.
+It works for webcams of every brand since version 0.14.0, and sets them again at login and when the camera is plugged in or its
+switch is turned back on. The Webcam page in System Settings (`kcm-webcam`), which did this before, is no longer needed. With both
+installed they undo each other's settings, so remove it:
 ```bash
-systemctl --user enable --now webcam-settings.service
+systemctl --user disable --now webcam-settings.service
+sudo pacman -Rns kcm-webcam
 ```
-If the page disappears after a big KDE update, run `makepkg -sif` in `~/.local/src/kcm-webcam` (Computer Manager downloads it again if it is missing).
 
 <a id="fn-keys"></a>
 ### Lenovo Fn keys and on-screen display

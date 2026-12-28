@@ -81,8 +81,6 @@
       "shelly",
       "usb-automount",
       "camera",
-      "webcam-page",
-      "webcam-service",
       "er-save-manager",
       "dns"
     ],
@@ -91,8 +89,7 @@
       "speakers",
       "legion-services",
       "wifi",
-      "camera",
-      "webcam-service"
+      "camera"
     ],
     "limits": {
       "cpu": 95,

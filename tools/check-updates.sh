@@ -97,12 +97,12 @@ echo "== GitHub packages =="
 for entry in "${GITHUB[@]}"; do
   IFS='|' read -r name dir url kind <<< "$entry"
   have="$(installed_ver "$name")"
-  if [ "$kind" = version ]; then
+  if [ "$kind" = version ] && [ -z "$have" ]; then
+    echo "  $name: not installed"
+  elif [ "$kind" = version ]; then
     ensure_clone "$url" "$dir"
     want="$(bash -c "cd '$dir' && source ./PKGBUILD && echo \"\$pkgver-\$pkgrel\"")"
-    if [ -z "$have" ]; then
-      echo "  $name: not installed (repo says $want)"
-    elif [ "$have" = "$want" ]; then
+    if [ "$have" = "$want" ]; then
       echo "  $name: up to date ($have)"
     else
       echo "  $name: OUT OF DATE  installed $have, repo $want"

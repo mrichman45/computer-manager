@@ -385,6 +385,34 @@ class Pull(Home):
         self.assertIn("Day 2, here", self.git("show", "main:guides/pc.md", at="hub.git"))
 
 
+class WebcamPage(unittest.TestCase):
+    """kcm-webcam goes where Mousewright sets the webcam, and stays where it doesn't"""
+    def look(self, mousewright, page):
+        from unittest import mock
+        sys.path.insert(0, os.path.join(ROOT, "app"))
+        from checkup import checks, health
+        versions = {"kcm-webcam": page}
+        said = (0, f"mousewright {mousewright}\n", "") if mousewright else (127, "", "not found")
+        ctx = mock.Mock(); ctx.expects.return_value = True
+        with mock.patch.object(checks, "run", return_value=said), mock.patch.object(checks, "pkg_version", versions.get), \
+             mock.patch.object(health, "pkg_version", versions.get), mock.patch.object(checks, "unit_state", return_value=("enabled", "active")), \
+             mock.patch.object(health, "unit_state", return_value=("enabled", "active")):
+            return checks.c_webcam_page(ctx), checks.c_webcam_service(ctx), health.h_webcam_service(ctx)
+
+    def test_removed_with_mousewright(self):
+        page, service, running = self.look("0.15.0", "0.2.1-1")
+        self.assertEqual(page.status, "warn")
+        self.assertEqual(page.fix.script[-1], "sudo pacman -Rns kcm-webcam")
+        self.assertEqual((service, running), (None, None))
+        self.assertEqual(self.look("0.14.0", None), (None, None, None))
+
+    def test_kept_without_it(self):
+        for old in (None, "0.13.0"):
+            page, service, running = self.look(old, "0.2.1-1")
+            self.assertEqual([r.status for r in (page, service, running)], ["ok"] * 3)
+        self.assertEqual(self.look(None, None)[0].status, "fail")
+
+
 class SpeakerTuning(Home):
     """The MSI step's download line: a wrong file is never used, and a copy in Downloads is the way out"""
     def go(self, body, sha_ok):
