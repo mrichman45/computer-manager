@@ -127,6 +127,8 @@ below were written before that: the app, paths, units and commands in them have 
   restoring settings undid each other. The checks then offer to remove the page instead of installing it. The V14 and the HP keep it while they have no Mousewright.
 - 1.2.9: Mousewright is called Gearwright since its 0.19.0 (it supports more than mice). The Legion's step is `gearwright` now; the installer and `webcams_in_gearwright()` still
   know the old name. Gearwright leaves a link `/usr/local/bin/mousewright`, which answers `--version` with the old name.
+- 1.2.10: `install-gearwright` takes Gearwright from its GitHub releases (public since 2026-12-28) when that is newer than what's in Downloads or installed. The file in a
+  release is the plain build; the owner's own copy has his device pictures inside and must never be uploaded.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

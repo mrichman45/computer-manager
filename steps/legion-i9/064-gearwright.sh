@@ -24,7 +24,7 @@ check() {
 }
 
 apply() {
-# The newest gearwright.run in Downloads, or the installed one again. It removes the Pad Control package itself.
+# The newest one: from GitHub, in Downloads, or the installed one again. It removes the Pad Control package itself.
 bash $R/install-gearwright
 rm -rf ~/.local/share/plasma/plasmoids/org.padcontrol.widget
 sudo sh -c 'systemctl disable --now inputplumber.service 2>/dev/null; rm -f /etc/inputplumber/devices.d/59-xbox-*.yaml; true'

@@ -277,16 +277,30 @@ print(json.dumps([[str(p), k, v] for p in sorted(pathlib.Path(sys.argv[1]).glob(
         self.assertEqual(wrong, [])
 
 
-    def test_gearwright_comes_from_the_newest_file(self):
+    def test_gearwright_comes_from_the_newest_place(self):
         with tempfile.TemporaryDirectory() as t:
             step = f"{ROOT}/steps/legion-i9/files/gearwright/install-gearwright"
             os.makedirs(f"{t}/Downloads"); os.makedirs(f"{t}/bin")
-            def program(path, version):
-                put(path, f'#!/bin/sh\n[ "$1" = install ] && echo "installing {version}" || echo "gearwright {version}"\n', 0o755)
+            def text(version, name="gearwright"):
+                return f'#!/bin/sh\n[ "$1" = install ] && echo "installing {version}" || echo "{name} {version}"\n'
+            def program(path, version, name="gearwright"):
+                put(path, text(version, name), 0o755)
+            def github(version, inside=None):
+                """A pretend curl: the address that "latest" leads to, and the file"""
+                put(f"{t}/file", text(inside or version))
+                put(f"{t}/bin/curl", f"""#!/bin/sh
+echo "$*" >> {t}/asked
+[ -n "{version}" ] || exit 6
+case "$*" in
+  *url_effective*) printf 'https://github.com/mrichman45/gearwright/releases/tag/v{version}' ;;
+  *) while [ "$1" != -o ]; do shift; done; cp {t}/file "$2" ;;
+esac
+""", 0o755)
             def run():
                 r = subprocess.run(["bash", step], capture_output=True, text=True, env={"HOME": t, "PATH": f"{t}/bin:/usr/bin:/bin"})
                 return r.returncode, (r.stdout.splitlines() or [""])[-1], r.stderr
-            self.assertEqual(run()[0], 1); self.assertIn("Put gearwright.run", run()[2])
+            github("")                                            # no network
+            self.assertEqual(run()[0], 1); self.assertIn("Check the network", run()[2])
             program(f"{t}/bin/gearwright", "0.10.0")
             self.assertEqual(run()[0], 1)                         # no Controllers tab in that one
             program(f"{t}/Downloads/gearwright.run", "0.9.0"); program(f"{t}/Downloads/gearwright (1).run", "0.11.0")
@@ -294,9 +308,16 @@ print(json.dumps([[str(p), k, v] for p in sorted(pathlib.Path(sys.argv[1]).glob(
             self.assertEqual(run()[:2], (0, "installing 0.11.0"))
             program(f"{t}/bin/gearwright", "0.12.0")
             self.assertEqual(run()[:2], (0, "installing 0.12.0"))
-            # The name from before: a newer file in Downloads, and only that installed
-            put(f"{t}/Downloads/mousewright.run", '#!/bin/sh\n[ "$1" = install ] && echo "installing 0.18.1" || echo "mousewright 0.18.1"\n', 0o755)
+            program(f"{t}/Downloads/mousewright.run", "0.18.1", "mousewright")   # the name from before
             self.assertEqual(run()[:2], (0, "installing 0.18.1"))
+            github("0.19.0")
+            self.assertEqual(run()[:2], (0, "installing 0.19.0"))
+            self.assertIn("releases/download/v0.19.0/gearwright.run", get(f"{t}/asked"))
+            github("0.20.0", inside="0.1.0")                      # not what it says it is
+            self.assertEqual(run()[:2], (0, "installing 0.18.1"))
+            os.remove(f"{t}/asked"); github("0.18.1")             # nothing newer there, so nothing is downloaded
+            self.assertEqual(run()[:2], (0, "installing 0.18.1"))
+            self.assertNotIn("/download/", get(f"{t}/asked"))
 
     def test_gearwright_keeps_its_controller_service(self):
         """/usr/local/lib/pad-control is Gearwright's own, not an old copy of Pad Control"""

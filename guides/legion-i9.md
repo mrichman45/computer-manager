@@ -468,12 +468,12 @@ Before buying, check the game on [ProtonDB](https://www.protondb.com) and the
 
 DSX is Windows-only (it needs Windows controller drivers), so this laptop uses **Pad Control**, which has been part of
 **Gearwright** since its version 0.11.0: open Gearwright from the menu and go to **Controllers**. Gearwright is one file,
-`gearwright.run`, with everything for mice, keyboards, headsets and controllers inside. Computer Manager installs the newest
-one it finds in Downloads: put it there first, as there is no address to download it from yet.
+`gearwright.run`, with everything for mice, keyboards, headsets and controllers inside. Computer Manager gets the newest
+one from its GitHub releases (https://github.com/mrichman45/gearwright/releases), or from Downloads if there is a newer one there.
 
 The work is done by a root service (`pad-control.service`, in `/usr/local/lib/pad-control`: don't delete that, it is not an old
-copy). It needs only Python. The Pad Control package from before is removed; its settings in `/etc/pad-control` stay. The panel
-widget is gone too: Gearwright's tray icon shows the batteries.
+copy). It needs only Python. The Pad Control package from before is removed; its settings in `/etc/pad-control` stay. For the
+panel, Gearwright has a widget with the batteries and quick settings: **Controllers → Options → Add To Panel**.
 
 | DSX feature | In the Controllers tab |
 |---|---|

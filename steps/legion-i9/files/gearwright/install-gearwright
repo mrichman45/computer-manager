@@ -1,19 +1,32 @@
 #!/bin/bash
-# Installs the newest Gearwright there is: a gearwright.run in Downloads, or the installed one once more. Until 0.18 it was called Mousewright.
-# It has no place to be downloaded from yet, so without either the file has to be put there by hand.
+# Installs the newest Gearwright there is: from GitHub, a gearwright.run in Downloads, or the installed one once more.
+# Without a network, or while GitHub has none, the other two do. Until 0.18 it was called Mousewright.
 least=0.11.0   # the first one with the Controllers tab
+releases=https://github.com/mrichman45/gearwright/releases
 folder=$(xdg-user-dir DOWNLOAD 2>/dev/null); [ -d "$folder" ] || folder=$HOME/Downloads
 best="" version=0
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
 for file in "$folder"/gearwright*.run "$folder"/mousewright*.run "$(command -v gearwright || command -v mousewright)"; do
   [ -f "$file" ] || continue
   case $file in "$folder"/*) [ -O "$file" ] && chmod u+x "$file" || continue ;; esac
   found=$(timeout 10 "$file" --version 2>/dev/null | sed -n 's/^[a-z]*wright \([0-9][0-9.]*\)$/\1/p')
   [ -n "$found" ] || continue
-  if [ "$found" != "$version" ] && [ "$(printf '%s\n' "$version" "$found" | sort -V | tail -1)" = "$found" ]; then best=$file version=$found; fi
+  if newer "$found" "$version"; then best=$file version=$found; fi
 done
-if [ -z "$best" ] || [ "$(printf '%s\n' "$least" "$version" | sort -V | head -1)" != "$least" ]; then
-  echo "Put gearwright.run, version $least or newer, in $folder first, then try again." >&2
+# GitHub sends "latest" on to .../tag/v0.19.0
+online=$(curl -fsSL --max-time 20 -o /dev/null -w '%{url_effective}' "$releases/latest" 2>/dev/null | sed -n 's|.*/tag/v\([0-9][0-9.]*\)$|\1|p')
+if [ -n "$online" ] && newer "$online" "$version"; then
+  place=$(mktemp -d) && trap 'rm -rf "$place"' EXIT
+  if curl -fL --no-progress-meter --retry 2 -o "$place/gearwright.run" "$releases/download/v$online/gearwright.run" && chmod u+x "$place/gearwright.run" &&
+     [ "$(timeout 10 "$place/gearwright.run" --version 2>/dev/null)" = "gearwright $online" ]; then
+    best=$place/gearwright.run version=$online
+  else
+    echo "Gearwright $online could not be downloaded from GitHub." >&2
+  fi
+fi
+if [ -z "$best" ] || newer "$least" "$version"; then
+  echo "Gearwright could not be downloaded, and there is no gearwright.run, version $least or newer, in $folder. Check the network, then try again." >&2
   exit 1
 fi
 echo "Gearwright $version from $best"
-exec "$best" install
+"$best" install
