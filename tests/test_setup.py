@@ -277,26 +277,29 @@ print(json.dumps([[str(p), k, v] for p in sorted(pathlib.Path(sys.argv[1]).glob(
         self.assertEqual(wrong, [])
 
 
-    def test_mousewright_comes_from_the_newest_file(self):
+    def test_gearwright_comes_from_the_newest_file(self):
         with tempfile.TemporaryDirectory() as t:
-            step = f"{ROOT}/steps/legion-i9/files/mousewright/install-mousewright"
+            step = f"{ROOT}/steps/legion-i9/files/gearwright/install-gearwright"
             os.makedirs(f"{t}/Downloads"); os.makedirs(f"{t}/bin")
             def program(path, version):
-                put(path, f'#!/bin/sh\n[ "$1" = install ] && echo "installing {version}" || echo "mousewright {version}"\n', 0o755)
+                put(path, f'#!/bin/sh\n[ "$1" = install ] && echo "installing {version}" || echo "gearwright {version}"\n', 0o755)
             def run():
                 r = subprocess.run(["bash", step], capture_output=True, text=True, env={"HOME": t, "PATH": f"{t}/bin:/usr/bin:/bin"})
                 return r.returncode, (r.stdout.splitlines() or [""])[-1], r.stderr
-            self.assertEqual(run()[0], 1); self.assertIn("Put mousewright.run", run()[2])
-            program(f"{t}/bin/mousewright", "0.10.0")
+            self.assertEqual(run()[0], 1); self.assertIn("Put gearwright.run", run()[2])
+            program(f"{t}/bin/gearwright", "0.10.0")
             self.assertEqual(run()[0], 1)                         # no Controllers tab in that one
-            program(f"{t}/Downloads/mousewright.run", "0.9.0"); program(f"{t}/Downloads/mousewright (1).run", "0.11.0")
-            os.chmod(f"{t}/Downloads/mousewright (1).run", 0o644)  # as a browser saves it
+            program(f"{t}/Downloads/gearwright.run", "0.9.0"); program(f"{t}/Downloads/gearwright (1).run", "0.11.0")
+            os.chmod(f"{t}/Downloads/gearwright (1).run", 0o644)  # as a browser saves it
             self.assertEqual(run()[:2], (0, "installing 0.11.0"))
-            program(f"{t}/bin/mousewright", "0.12.0")
+            program(f"{t}/bin/gearwright", "0.12.0")
             self.assertEqual(run()[:2], (0, "installing 0.12.0"))
+            # The name from before: a newer file in Downloads, and only that installed
+            put(f"{t}/Downloads/mousewright.run", '#!/bin/sh\n[ "$1" = install ] && echo "installing 0.18.1" || echo "mousewright 0.18.1"\n', 0o755)
+            self.assertEqual(run()[:2], (0, "installing 0.18.1"))
 
-    def test_mousewright_keeps_its_controller_service(self):
-        """/usr/local/lib/pad-control is Mousewright's own, not an old copy of Pad Control"""
+    def test_gearwright_keeps_its_controller_service(self):
+        """/usr/local/lib/pad-control is Gearwright's own, not an old copy of Pad Control"""
         for p in pathlib.Path(f"{ROOT}/steps").glob("*/[0-9]*.sh"):
             body = p.read_text().partition("apply()")[2]
             self.assertNotRegex(body, r"rm .*/usr/local/(lib/pad-control|bin/pad)", p)
@@ -386,25 +389,26 @@ class Pull(Home):
 
 
 class WebcamPage(unittest.TestCase):
-    """kcm-webcam goes where Mousewright sets the webcam, and stays where it doesn't"""
-    def look(self, mousewright, page):
+    """kcm-webcam goes where Gearwright sets the webcam, and stays where it doesn't"""
+    def look(self, version, page, name="gearwright"):
         from unittest import mock
         sys.path.insert(0, os.path.join(ROOT, "app"))
         from checkup import checks, health
         versions = {"kcm-webcam": page}
-        said = (0, f"mousewright {mousewright}\n", "") if mousewright else (127, "", "not found")
+        said = lambda command, *a, **k: (0, f"{name} {version}\n", "") if version and command[0] == name else (127, "", "not found")
         ctx = mock.Mock(); ctx.expects.return_value = True
-        with mock.patch.object(checks, "run", return_value=said), mock.patch.object(checks, "pkg_version", versions.get), \
+        with mock.patch.object(checks, "run", side_effect=said), mock.patch.object(checks, "pkg_version", versions.get), \
              mock.patch.object(health, "pkg_version", versions.get), mock.patch.object(checks, "unit_state", return_value=("enabled", "active")), \
              mock.patch.object(health, "unit_state", return_value=("enabled", "active")):
             return checks.c_webcam_page(ctx), checks.c_webcam_service(ctx), health.h_webcam_service(ctx)
 
-    def test_removed_with_mousewright(self):
+    def test_removed_with_gearwright(self):
         page, service, running = self.look("0.15.0", "0.2.1-1")
         self.assertEqual(page.status, "warn")
         self.assertEqual(page.fix.script[-1], "sudo pacman -Rns kcm-webcam")
         self.assertEqual((service, running), (None, None))
         self.assertEqual(self.look("0.14.0", None), (None, None, None))
+        self.assertEqual(self.look("0.18.1", None, "mousewright"), (None, None, None))   # its name before
 
     def test_kept_without_it(self):
         for old in (None, "0.13.0"):

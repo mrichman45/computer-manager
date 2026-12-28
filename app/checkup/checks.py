@@ -438,23 +438,25 @@ def c_usb_automount(ctx):
         after="Reboot so KDE picks it up (a KDE bug hides the device list until then)."))
 
 
-def webcams_in_mousewright():
-    """Mousewright sets webcams of every brand since 0.14.0 and does it again when one is plugged in"""
-    rc, out, _ = run(["mousewright", "--version"])
+def webcams_in_gearwright():
+    """Gearwright sets webcams of every brand since 0.14.0 and does it again when one is plugged in. Until 0.18 its name was Mousewright."""
+    rc, out, _ = run(["gearwright", "--version"])
+    if rc:
+        rc, out, _ = run(["mousewright", "--version"])
     found = re.search(r"(\d+)\.(\d+)", out) if rc == 0 else None
     return bool(found) and tuple(map(int, found.groups())) >= (0, 14)
 
 
 def c_webcam_page(ctx):
     installed = pkg_version("kcm-webcam")
-    if webcams_in_mousewright():
+    if webcams_in_gearwright():
         if not installed:
             return None
-        return Result(WARN, "The Webcam page of System Settings is still installed, but Mousewright sets the webcam now. The two undo each other's settings.", Fix(
-            "Removed the Webcam settings page, which Mousewright replaces",
+        return Result(WARN, "The Webcam page of System Settings is still installed, but Gearwright sets the webcam now. The two undo each other's settings.", Fix(
+            "Removed the Webcam settings page, which Gearwright replaces",
             ["systemctl --user disable --now webcam-settings.service || true",
              "sudo pacman -Rns kcm-webcam"],
-            after="Set the webcam once in Mousewright: what was saved on the old page is not taken over."))
+            after="Set the webcam once in Gearwright: what was saved on the old page is not taken over."))
     if not installed and not ctx.expects("webcam-page"):
         return None
     if installed:
@@ -470,7 +472,7 @@ def c_webcam_page(ctx):
 
 
 def c_webcam_service(ctx):
-    if not pkg_version("kcm-webcam") or webcams_in_mousewright():
+    if not pkg_version("kcm-webcam") or webcams_in_gearwright():
         return None
     enabled, active = unit_state("webcam-settings.service", user=True)
     if enabled == "enabled" and active == "active":

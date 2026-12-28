@@ -125,6 +125,8 @@ below were written before that: the app, paths, units and commands in them have 
   in Downloads, else runs the installed one's `install` again. That removes the pad-control package and keeps `/etc/pad-control`. Not yet tried on the Legion.
 - 1.2.8: `kcm-webcam` is out on the Legion and wherever Mousewright 0.14.0 or later is (`webcams_in_mousewright()`): it sets webcams of every brand, and two programs
   restoring settings undid each other. The checks then offer to remove the page instead of installing it. The V14 and the HP keep it while they have no Mousewright.
+- 1.2.9: Mousewright is called Gearwright since its 0.19.0 (it supports more than mice). The Legion's step is `gearwright` now; the installer and `webcams_in_gearwright()` still
+  know the old name. Gearwright leaves a link `/usr/local/bin/mousewright`, which answers `--version` with the old name.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

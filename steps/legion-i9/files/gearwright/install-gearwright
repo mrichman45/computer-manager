@@ -1,19 +1,19 @@
 #!/bin/bash
-# Installs the newest Mousewright there is: a mousewright.run in Downloads, or the installed one once more.
+# Installs the newest Gearwright there is: a gearwright.run in Downloads, or the installed one once more. Until 0.18 it was called Mousewright.
 # It has no place to be downloaded from yet, so without either the file has to be put there by hand.
 least=0.11.0   # the first one with the Controllers tab
 folder=$(xdg-user-dir DOWNLOAD 2>/dev/null); [ -d "$folder" ] || folder=$HOME/Downloads
 best="" version=0
-for file in "$folder"/mousewright*.run "$(command -v mousewright)"; do
+for file in "$folder"/gearwright*.run "$folder"/mousewright*.run "$(command -v gearwright || command -v mousewright)"; do
   [ -f "$file" ] || continue
   case $file in "$folder"/*) [ -O "$file" ] && chmod u+x "$file" || continue ;; esac
-  found=$(timeout 10 "$file" --version 2>/dev/null | sed -n 's/^mousewright \([0-9][0-9.]*\)$/\1/p')
+  found=$(timeout 10 "$file" --version 2>/dev/null | sed -n 's/^[a-z]*wright \([0-9][0-9.]*\)$/\1/p')
   [ -n "$found" ] || continue
   if [ "$found" != "$version" ] && [ "$(printf '%s\n' "$version" "$found" | sort -V | tail -1)" = "$found" ]; then best=$file version=$found; fi
 done
 if [ -z "$best" ] || [ "$(printf '%s\n' "$least" "$version" | sort -V | head -1)" != "$least" ]; then
-  echo "Put mousewright.run, version $least or newer, in $folder first, then try again." >&2
+  echo "Put gearwright.run, version $least or newer, in $folder first, then try again." >&2
   exit 1
 fi
-echo "Mousewright $version from $best"
+echo "Gearwright $version from $best"
 exec "$best" install

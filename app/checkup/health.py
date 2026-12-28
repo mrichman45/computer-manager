@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from . import fixers, v4l2
-from .checks import FAIL, OK, SKIP, WARN, Check, Fix, Result, WINDOWS_MOUNT, webcams_in_mousewright, windows_partition
+from .checks import FAIL, OK, SKIP, WARN, Check, Fix, Result, WINDOWS_MOUNT, webcams_in_gearwright, windows_partition
 from .util import HOME, pkg_version, read, run, stress, unit_state, which
 
 
@@ -120,7 +120,7 @@ def h_camera(ctx):
 
 
 def h_webcam_service(ctx):
-    if not pkg_version("kcm-webcam") or webcams_in_mousewright():
+    if not pkg_version("kcm-webcam") or webcams_in_gearwright():
         return None
     enabled, active = unit_state("webcam-settings.service", user=True)
     if active == "active":

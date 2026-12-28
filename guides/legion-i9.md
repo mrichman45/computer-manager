@@ -270,7 +270,7 @@ enrolment (section 17), Steam/Heroic settings, and Bottles (Flatpak only). Compu
 | Anki starts (software rendering) and plays card audio | Anki | automatic — only when pacman -Q anki &#124;&#124; pacman -Q anki-bin &#124;&#124; pacman -Q anki-qt5 |
 | Gaming stack: Steam, Heroic, Lutris, MangoHud, proton-cachyos, GE-Proton | 6. Gaming | automatic |
 | Bigger NVIDIA shader cache | 6. Gaming | automatic |
-| Mousewright: mice, keyboards, headsets and game controllers (with Pad Control, the DSX replacement, in its Controllers tab) | 6. Gaming | automatic |
+| Gearwright: mice, keyboards, headsets and game controllers (with Pad Control, the DSX replacement, in its Controllers tab) | 6. Gaming | automatic |
 | Computer Manager: the Lenovo Vantage replacement (power modes, full-speed fans, charging, overdrive, key locks, touchpad, graphics mode, camera switch, RTX HDMI audio, keyboard filter, Lenovo keys, keyboard lighting, panel widget); removes the old Vantage and its GPU patch | Computer Manager (the Lenovo Vantage replacement) | automatic |
 | Fn+F9 opens btop, Fn+F12 opens one calculator | Lenovo Fn keys and on-screen display | automatic |
 | Games capped at 60 FPS (Shift+F1: 144, then no cap) | Frame rate cap | automatic |
@@ -343,9 +343,9 @@ collects the facts behind each step without changing anything (your username is 
 3. Test with `guvcview`. Only one app can use the camera at a time.
 
 <a id="kcm-webcam"></a>
-### Webcam settings: Mousewright
+### Webcam settings: Gearwright
 
-Open **Mousewright**, pick the webcam and set brightness, exposure and the rest under **Picture**; **Show** gives a live picture.
+Open **Gearwright**, pick the webcam and set brightness, exposure and the rest under **Picture**; **Show** gives a live picture.
 It works for webcams of every brand since version 0.14.0, and sets them again at login and when the camera is plugged in or its
 switch is turned back on. The Webcam page in System Settings (`kcm-webcam`), which did this before, is no longer needed. With both
 installed they undo each other's settings, so remove it:
@@ -464,16 +464,16 @@ Before buying, check the game on [ProtonDB](https://www.protondb.com) and the
   may not be saved between sessions; set it again in the game's settings.
 
 <a id="controller"></a>
-### PlayStation controller: Mousewright's Controllers tab (the DSX replacement)
+### PlayStation controller: Gearwright's Controllers tab (the DSX replacement)
 
 DSX is Windows-only (it needs Windows controller drivers), so this laptop uses **Pad Control**, which has been part of
-**Mousewright** since its version 0.11.0: open Mousewright from the menu and go to **Controllers**. Mousewright is one file,
-`mousewright.run`, with everything for mice, keyboards, headsets and controllers inside. Computer Manager installs the newest
+**Gearwright** since its version 0.11.0: open Gearwright from the menu and go to **Controllers**. Gearwright is one file,
+`gearwright.run`, with everything for mice, keyboards, headsets and controllers inside. Computer Manager installs the newest
 one it finds in Downloads: put it there first, as there is no address to download it from yet.
 
 The work is done by a root service (`pad-control.service`, in `/usr/local/lib/pad-control`: don't delete that, it is not an old
 copy). It needs only Python. The Pad Control package from before is removed; its settings in `/etc/pad-control` stay. The panel
-widget is gone too: Mousewright's tray icon shows the batteries.
+widget is gone too: Gearwright's tray icon shows the batteries.
 
 | DSX feature | In the Controllers tab |
 |---|---|
