@@ -277,6 +277,31 @@ print(json.dumps([[str(p), k, v] for p in sorted(pathlib.Path(sys.argv[1]).glob(
         self.assertEqual(wrong, [])
 
 
+    def test_mousewright_comes_from_the_newest_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            step = f"{ROOT}/steps/legion-i9/files/mousewright/install-mousewright"
+            os.makedirs(f"{t}/Downloads"); os.makedirs(f"{t}/bin")
+            def program(path, version):
+                put(path, f'#!/bin/sh\n[ "$1" = install ] && echo "installing {version}" || echo "mousewright {version}"\n', 0o755)
+            def run():
+                r = subprocess.run(["bash", step], capture_output=True, text=True, env={"HOME": t, "PATH": f"{t}/bin:/usr/bin:/bin"})
+                return r.returncode, (r.stdout.splitlines() or [""])[-1], r.stderr
+            self.assertEqual(run()[0], 1); self.assertIn("Put mousewright.run", run()[2])
+            program(f"{t}/bin/mousewright", "0.10.0")
+            self.assertEqual(run()[0], 1)                         # no Controllers tab in that one
+            program(f"{t}/Downloads/mousewright.run", "0.9.0"); program(f"{t}/Downloads/mousewright (1).run", "0.11.0")
+            os.chmod(f"{t}/Downloads/mousewright (1).run", 0o644)  # as a browser saves it
+            self.assertEqual(run()[:2], (0, "installing 0.11.0"))
+            program(f"{t}/bin/mousewright", "0.12.0")
+            self.assertEqual(run()[:2], (0, "installing 0.12.0"))
+
+    def test_mousewright_keeps_its_controller_service(self):
+        """/usr/local/lib/pad-control is Mousewright's own, not an old copy of Pad Control"""
+        for p in pathlib.Path(f"{ROOT}/steps").glob("*/[0-9]*.sh"):
+            body = p.read_text().partition("apply()")[2]
+            self.assertNotRegex(body, r"rm .*/usr/local/(lib/pad-control|bin/pad)", p)
+
+
 class Pull(Home):
     """The update against real git repositories: a pretend GitHub, and a clone where Computer Manager wrote in the guide"""
     GUIDE = "# PC\n\n## Sound\n\nOld words.\n\n---\n\n## Fix log\n\n<!-- checkup:fix-log -->\n\n### Day 1\n- old\n"

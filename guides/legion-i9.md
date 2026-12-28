@@ -270,7 +270,7 @@ enrolment (section 17), Steam/Heroic settings, and Bottles (Flatpak only). Compu
 | Anki starts (software rendering) and plays card audio | Anki | automatic — only when pacman -Q anki &#124;&#124; pacman -Q anki-bin &#124;&#124; pacman -Q anki-qt5 |
 | Gaming stack: Steam, Heroic, Lutris, MangoHud, proton-cachyos, GE-Proton | 6. Gaming | automatic |
 | Bigger NVIDIA shader cache | 6. Gaming | automatic |
-| Pad Control: the DSX replacement (lightbar, adaptive triggers, Xbox mode, remaps, gyro, game profiles, panel widget) | 6. Gaming | automatic |
+| Mousewright: mice, keyboards, headsets and game controllers (with Pad Control, the DSX replacement, in its Controllers tab) | 6. Gaming | automatic |
 | Computer Manager: the Lenovo Vantage replacement (power modes, full-speed fans, charging, overdrive, key locks, touchpad, graphics mode, camera switch, RTX HDMI audio, keyboard filter, Lenovo keys, keyboard lighting, panel widget); removes the old Vantage and its GPU patch | Computer Manager (the Lenovo Vantage replacement) | automatic |
 | Fn+F9 opens btop, Fn+F12 opens one calculator | Lenovo Fn keys and on-screen display | automatic |
 | Games capped at 60 FPS (Shift+F1: 144, then no cap) | Frame rate cap | automatic |
@@ -462,33 +462,28 @@ Before buying, check the game on [ProtonDB](https://www.protondb.com) and the
   may not be saved between sessions; set it again in the game's settings.
 
 <a id="controller"></a>
-### PlayStation controller: Pad Control (the DSX replacement)
+### PlayStation controller: Mousewright's Controllers tab (the DSX replacement)
 
-DSX is Windows-only (it needs Windows controller drivers), so this laptop uses **Pad Control**
-([github.com/mrichman45/pad-control](https://github.com/mrichman45/pad-control), its own repo; Computer Manager builds
-and installs it from `~/.local/src/pad-control`): a root service
-(`pad-control.service`), an app (**Pad Control** in the menu), a panel widget, and `padctl` in the terminal.
-It works with the DualSense, DualSense Edge and DualShock 4 (lights and triggers are DualSense-only).
-It needs nothing beyond the base system: Python's standard library, the kernel's own interfaces (hidraw, evdev,
-uinput, sysfs) and KDE Plasma. The DualSense output reports follow the layout in the kernel's `hid-playstation`
-driver, and the app is the panel widget opened as a window (`plasmawindowed org.padcontrol.widget`).
+DSX is Windows-only (it needs Windows controller drivers), so this laptop uses **Pad Control**, which has been part of
+**Mousewright** since its version 0.11.0: open Mousewright from the menu and go to **Controllers**. Mousewright is one file,
+`mousewright.run`, with everything for mice, keyboards, headsets and controllers inside. Computer Manager installs the newest
+one it finds in Downloads: put it there first, as there is no address to download it from yet.
 
-| DSX feature | In Pad Control |
+The work is done by a root service (`pad-control.service`, in `/usr/local/lib/pad-control`: don't delete that, it is not an old
+copy). It needs only Python. The Pad Control package from before is removed; its settings in `/etc/pad-control` stay. The panel
+widget is gone too: Mousewright's tray icon shows the batteries.
+
+| DSX feature | In the Controllers tab |
 |---|---|
 | Several controllers | up to 4 at once, as players 1–4: each gets its player number on the lights, its own lightbar colour (blue, red, green, pink) and its own virtual Xbox controller |
-| Connection and battery | panel widget shows every controller's battery (badge: blue = DualSense mode, green = Xbox mode), low-battery notification per player |
-| Lightbar | colour, brightness, battery-level colour, off |
-| Player LEDs, LED dimming | Lights and mic tab |
-| Mic, mic LED, speaker, volume | Lights and mic tab |
-| Adaptive triggers | presets (soft … rigid, pistol, rifle, shotgun, bow, automatic, machine gun, galloping, pulse, engine) or custom values per trigger, "Try it now" |
-| Rumble/trigger strength | attenuation 0–7 |
-| Xbox controller emulation | Xbox 360, Xbox Series or Xbox Elite; the real controller is hidden from games; rumble passes back to the DualSense |
-| Remaps, turbo | any button to any button (or nothing), turbo per button with a speed |
-| Stick and trigger tuning | deadzone, outer edge, response curve, invert; trigger deadzone; hair triggers |
-| Gyro aiming | as the right stick or the mouse; always, while holding L1/L2/R1/R2, while touching the touchpad, or toggled with L3/R3; sensitivity per axis, invert, small-movement filter |
-| Touchpad as mouse | Emulation tab |
-| Per-game profiles | save the current settings for a running game (Steam AppId or .exe); they switch on while it runs |
-| Turn the controller off | widget or app (Bluetooth) |
+| Connection, battery, turning off (Bluetooth) | Controllers; low-battery messages under Options |
+| Lightbar, player lights, mic, speaker, haptics | Lights And Sound |
+| Adaptive triggers and their strength | Adaptive Triggers: soft … rigid, pistol, rifle, shotgun, bow, automatic, machine gun, galloping, pulse, engine, or your own values |
+| Xbox or PlayStation controller emulation | Quick Settings, **Games See**: the real controller is hidden from games; rumble passes back |
+| Remaps, shortcuts, macros, turbo | Buttons |
+| Sticks, triggers, gyro aiming, touchpad as mouse | Sticks And Gyro |
+| Per-game profiles, presets | Games: a profile is on while its game runs (Steam AppId, .exe or program) |
+| Live view, calibration | Test |
 
 Terminal: `padctl status`, `padctl mode xb360|xbox-series|xbox-elite|native|toggle`, `padctl lightbar R G B` /
 `battery` / `off`, `padctl trigger left|right|both PRESET`, `padctl set KEY VALUE`. `pad-mode xbox` /

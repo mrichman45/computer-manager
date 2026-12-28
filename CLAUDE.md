@@ -120,6 +120,9 @@ below were written before that: the app, paths, units and commands in them have 
   keeps how it was in `refs/computer-manager/before-update`. `computerctl self update` runs in the terminal it's typed in; `desk.terminal()` also takes Alacritty and others.
 - 1.2.6: `steam-gpu` clears everything `intel-run` sets, as `game-gpu` already did. Started from an app that runs through intel-run, Steam kept `DXVK_FILTER_DEVICE_NAME=Intel` and gave
   every Proton game the Intel GPU, while `gpu-mode-steam` said nvidia (Legion, 2026-12-26).
+- 1.2.7: the Legion's step `pad-control` became `mousewright`: Pad Control is part of Mousewright since its 0.11.0. The old step counted `/usr/local/lib/pad-control` as an
+  old copy and deleted it, which is where Mousewright keeps the controllers' service now. Mousewright has no repo yet, so `install-mousewright` takes the newest `mousewright*.run`
+  in Downloads, else runs the installed one's `install` again. That removes the pad-control package and keeps `/etc/pad-control`. Not yet tried on the Legion.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 
