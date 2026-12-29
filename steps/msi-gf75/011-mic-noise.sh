@@ -1,5 +1,5 @@
 # title: Built-in mic: fan noise removed
-# section: Mic: remove fan noise
+# section: Mic: static and fan noise
 # default: on
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 

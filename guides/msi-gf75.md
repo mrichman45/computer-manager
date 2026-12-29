@@ -64,13 +64,14 @@ Computer Manager still tests the ones it can and says what to do.
 | The computer has its own name | 2. Installing CachyOS | you do it; Computer Manager checks |
 | Control this laptop from another computer over SSH | Optional: control this laptop from another computer over SSH | optional (unticked) |
 | Run apps on the GTX 1650 (switcheroo-control, prime-run) | Set up switcheroo-control ("Run using dedicated graphics card") | automatic |
-| Built-in mic: fan noise removed | Mic: remove fan noise | automatic |
+| Built-in mic: fan noise removed | Mic: static and fan noise | automatic |
 | Bluetooth calls without static (mSBC off) | Headsets (Bluetooth earbuds, USB, laptop jacks) | automatic |
 | Bigger audio buffer for every app (no hiccups in games) | Audio buffer for every app (stops hiccups) | automatic |
 | NTFS flash drives: repair tools and fallback driver | NTFS flash drives (read and write) | automatic |
 | MSI fan, power and battery driver (full msi-ec, built for this laptop) | Fans, power modes, battery (MSI Center replacement) | automatic |
 | Computer Manager: the MSI Center replacement (power modes, Cooler Boost, charge limit, camera, keyboard light, speaker tuning, panel widget) | Fans, power modes, battery (MSI Center replacement) | automatic |
 | MSI's own speaker tuning (Nahimic's correction for this model, run by PipeWire) | Speaker tuning (from MSI's Nahimic) | optional (unticked) |
+| Built-in mic without static (its volume starts far too high) | Mic: static and fan noise | automatic |
 | Gaming stack: Steam, Heroic, Lutris, MangoHud, proton-cachyos, GE-Proton | 4. Gaming | automatic |
 | Bigger NVIDIA shader cache | 4. Gaming | automatic |
 | Game GPU switcher (Meta+Alt+G: auto, Intel, NVIDIA) | Pick the GPU per game (Game GPU switcher) | automatic |
@@ -349,6 +350,20 @@ widget: right-click the panel, **Add Widgets**, **Computer Manager**. In a termi
 **Undo:** `sudo dkms remove -m msi-ec -v 0.19 --all; sudo rm -rf /usr/src/msi-ec-0.19 /etc/modules-load.d/msi-ec.conf`, restart.
 
 ---
+
+<a id="mic"></a>
+## Mic: static and fan noise
+
+**Static:** the built-in mic starts at 100%, which is +60 dB on this laptop, so even a quiet room distorts. At 20% the extra boost is off
+and it's clean (measured 2026-12-28: 5% of the recording cut off at 40%, nothing at 22%). My setup sets it to 20%; headsets keep their own level.
+
+- **Set it by hand:** `wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 20%`. Too quiet: 25%. Don't go above 30%.
+- **Hear yourself:** `timeout 6 pw-record ~/mic-test.wav; pw-play ~/mic-test.wav`
+- **Discord:** turn Automatic Gain Control off, or it can turn the mic back up.
+
+**Fan noise:** a noise filter (RNNoise) removes it for every app. To switch it off, rename `99-noise-cancel.conf` in
+`~/.config/pipewire/pipewire.conf.d` to `99-noise-cancel.conf.off`; the background service puts it back if it's only deleted. Then run
+`systemctl --user restart pipewire pipewire-pulse wireplumber` and reopen Discord.
 
 <a id="speaker-tuning"></a>
 ## Speaker tuning (from MSI's Nahimic)

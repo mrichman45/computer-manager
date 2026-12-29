@@ -129,6 +129,9 @@ below were written before that: the app, paths, units and commands in them have 
   know the old name. Gearwright leaves a link `/usr/local/bin/mousewright`, which answers `--version` with the old name.
 - 1.2.10: `install-gearwright` takes Gearwright from its GitHub releases (public since 2026-12-28) when that is newer than what's in Downloads or installed. The file in a
   release is the plain build; the owner's own copy has his device pictures inside and must never be uploaded.
+- 1.2.11: MSI step 018: the built-in mic at 20% (100% = +60 dB: clipped; measured from his recordings, 2026-12-28), and the MSI's noise filter as gentle as the
+  other laptops' (25%, 400 ms), also in msi-session's own copy. Open there: all sound stopped during a Discord call (2026-12-28 about 00:17, WirePlumber "failed to configure
+  si-standard-link"); he runs without msi-session, the noise filter and the speaker tuning to find out which.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

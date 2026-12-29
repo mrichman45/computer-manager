@@ -438,6 +438,28 @@ class WebcamPage(unittest.TestCase):
         self.assertEqual(self.look(None, None)[0].status, "fail")
 
 
+class MicLevel(Home):
+    """The MSI's mic step against a pretend pactl"""
+    def go(self, volume, port):
+        put(f"{self.t}/sources", "Source #1\n\tName: alsa_output.pci-0000_00_1f.3.analog-stereo.monitor\n\tVolume: front-left: 1 / 100% / 0 dB\n"
+            "Source #2\n\tName: alsa_input.usb-X.analog-stereo\n\tVolume: front-left: 1 / 100% / 0 dB\n\tActive Port: analog-input-mic\n"
+            f"Source #3\n\tName: alsa_input.pci-0000_00_1f.3.analog-stereo\n\tVolume: front-left: 1 / {volume}% / 0 dB,   front-right: 1 / {volume}% / 0 dB\n"
+            f"\t        balance 0.00\n\tBase Volume: 6554 /  10% / -60.00 dB\n\tActive Port: {port}\n")
+        put(f"{self.t}/ran", "")
+        self.fake("pactl", f'[ "$1" = list ] && cat {self.t}/sources || echo "$@" >> {self.t}/ran')
+        step = f"{ROOT}/steps/msi-gf75/018-mic-level.sh"
+        ok = subprocess.run(["bash", "-c", f". {step}; check"], env=self.env, capture_output=True, text=True)
+        line = next(l for l in get(step).splitlines() if "set-source-volume" in l)
+        subprocess.run(["bash", "-c", line], env=self.env, check=True)
+        return ok.returncode, ok.stdout.strip(), get(f"{self.t}/ran").strip()
+
+    def test_level(self):
+        set_it = "set-source-volume alsa_input.pci-0000_00_1f.3.analog-stereo 20%"
+        self.assertEqual(self.go(100, "analog-input-internal-mic"), (1, "the built-in mic is at 100%, which gives static", set_it))
+        self.assertEqual(self.go(22, "analog-input-internal-mic")[0], 0)
+        self.assertEqual(self.go(100, "analog-input-mic"), (0, "", ""))        # a headset in the jack: left alone
+
+
 class SpeakerTuning(Home):
     """The MSI step's download line: a wrong file is never used, and a copy in Downloads is the way out"""
     def go(self, body, sha_ok):
