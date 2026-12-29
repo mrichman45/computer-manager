@@ -129,9 +129,12 @@ below were written before that: the app, paths, units and commands in them have 
   know the old name. Gearwright leaves a link `/usr/local/bin/mousewright`, which answers `--version` with the old name.
 - 1.2.10: `install-gearwright` takes Gearwright from its GitHub releases (public since 2026-12-28) when that is newer than what's in Downloads or installed. The file in a
   release is the plain build; the owner's own copy has his device pictures inside and must never be uploaded.
-- 1.2.11: MSI step 018: the built-in mic at 20% (100% = +60 dB: clipped; measured from his recordings, 2026-12-28), and the MSI's noise filter as gentle as the
+- 1.2.11: 1.2.6's fix on the MSI: its step `gpu-switch` installed an older script than the one in its guide page, without `nvidia-run` and with those leftovers. Its check now finds the
+  old `steam-gpu`; a MangoHud line added to the launchers is kept. Not tried on the MSI yet.
+- 1.2.12: MSI step 018: the built-in mic at 20% (100% = +60 dB: clipped; measured from his recordings, 2026-12-28), and the MSI's noise filter as gentle as the
   other laptops' (25%, 400 ms), also in msi-session's own copy. Open there: all sound stopped during a Discord call (2026-12-28 about 00:17, WirePlumber "failed to configure
   si-standard-link"); he runs without msi-session, the noise filter and the speaker tuning to find out which.
+  2026-12-29: Discord's silence in the next call was only its own mute in the system's volume list; the cut-out is still unexplained.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

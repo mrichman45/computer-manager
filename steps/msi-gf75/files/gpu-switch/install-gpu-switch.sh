@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Game GPU switcher for the MSI GF75 Thin on CachyOS / KDE Plasma 6.
-# Installs intel-run, gpu-run, gpu-mode-cycle, steam-gpu and steam-restart,
+# Installs intel-run, nvidia-run, gpu-run, gpu-mode-cycle, steam-gpu and steam-restart,
 # makes the Steam shortcut start Steam through gpu-run (no per-game launch options),
 # and binds Meta+Alt+G to cycle the mode.
 # Run with:  bash install-gpu-switch.sh
@@ -11,6 +11,7 @@ APPS="$HOME/.local/share/applications"
 AUTOSTART="$HOME/.config/autostart"
 SRC_DESKTOP="${STEAM_DESKTOP_SRC:-/usr/share/applications/steam.desktop}"
 mkdir -p "$BIN" "$APPS" "$HOME/.config"
+hud=$(grep -ls "^export MANGOHUD=1" "$BIN/steam-gpu" "$BIN/gpu-run" 2>/dev/null || true)   # keep MangoHud on for games if it was
 
 # --- intel-run: run a program on the Intel GPU ---------------------------------
 cat > "$BIN/intel-run" <<'EOF'
@@ -22,6 +23,15 @@ export __GLX_VENDOR_LIBRARY_NAME=mesa
 export DXVK_FILTER_DEVICE_NAME=Intel
 export VKD3D_FILTER_DEVICE_NAME=Intel
 exec "$@"
+EOF
+
+# --- nvidia-run: run a program fully on the GTX 1650 ------------------------------
+cat > "$BIN/nvidia-run" <<'EOF'
+#!/bin/sh
+# nvidia-run CMD...: run CMD fully on the GTX 1650 (OpenGL, EGL and Vulkan).
+# Lifts the session's Intel-by-default settings, then hands over to prime-run.
+unset VK_ICD_FILENAMES VK_DRIVER_FILES DRI_PRIME MESA_VK_DEVICE_SELECT __GLX_VENDOR_LIBRARY_NAME VK_LOADER_DRIVERS_SELECT DXVK_FILTER_DEVICE_NAME VKD3D_FILTER_DEVICE_NAME __EGL_VENDOR_LIBRARY_FILENAMES
+exec prime-run "$@"
 EOF
 
 # --- gpu-run: pick the GPU from ~/.config/gpu-mode -------------------------------
@@ -44,7 +54,7 @@ fi
 if [ "$mode" = intel ]; then
   exec "$HOME/.local/bin/intel-run" "$@"
 else
-  exec prime-run "$@"
+  exec "$HOME/.local/bin/nvidia-run" "$@"
 fi
 EOF
 
@@ -55,8 +65,18 @@ cat > "$BIN/steam-gpu" <<'EOF'
 if pgrep -x steam >/dev/null; then
   exec /usr/bin/steam "$@"
 fi
-"$HOME/.local/bin/gpu-run" --which > "$HOME/.config/gpu-mode-steam"
-exec "$HOME/.local/bin/gpu-run" /usr/bin/steam "$@"
+gpu=$("$HOME/.local/bin/gpu-run" --which)
+echo "$gpu" > "$HOME/.config/gpu-mode-steam"
+if [ "$gpu" = nvidia ]; then
+  # Vulkan games (Proton, native Vulkan) get the GTX 1650; Steam's own windows stay on Intel.
+  # -cef-disable-gpu: steamwebhelper would otherwise render with Vulkan on the GTX 1650
+  # and keep it awake whenever Steam is open.
+  # Started from an app that runs through intel-run, Steam would hand intel-run's settings to every game: drop them.
+  unset VK_ICD_FILENAMES VK_DRIVER_FILES DRI_PRIME MESA_VK_DEVICE_SELECT __GLX_VENDOR_LIBRARY_NAME VK_LOADER_DRIVERS_SELECT DXVK_FILTER_DEVICE_NAME VKD3D_FILTER_DEVICE_NAME
+  export __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only
+  exec /usr/bin/steam -cef-disable-gpu "$@"
+fi
+exec "$HOME/.local/bin/intel-run" /usr/bin/steam "$@"
 EOF
 
 # --- steam-restart: close Steam and reopen it on the current mode -----------------
@@ -98,7 +118,8 @@ fi
 notify-send -a "GPU mode" -i video-display "Games will use: $next" "$body"
 EOF
 
-chmod +x "$BIN/intel-run" "$BIN/gpu-run" "$BIN/steam-gpu" "$BIN/steam-restart" "$BIN/gpu-mode-cycle"
+for f in $hud; do sed -i "2i export MANGOHUD=1   # MangoHud only in games, not every app" "$f"; done
+chmod +x "$BIN/intel-run" "$BIN/nvidia-run" "$BIN/gpu-run" "$BIN/steam-gpu" "$BIN/steam-restart" "$BIN/gpu-mode-cycle"
 [ -f "$HOME/.config/gpu-mode" ] || echo auto > "$HOME/.config/gpu-mode"
 
 # --- Steam shortcut: start Steam through steam-gpu ----------------------------------
@@ -150,7 +171,7 @@ fi
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 
 echo
-echo "Installed to $BIN: intel-run, gpu-run, steam-gpu, steam-restart, gpu-mode-cycle"
+echo "Installed to $BIN: intel-run, nvidia-run, gpu-run, steam-gpu, steam-restart, gpu-mode-cycle"
 echo "Steam shortcut now starts Steam through gpu-run: $APPS/steam.desktop"
 grep '^Exec=' "$APPS/steam.desktop" | head -3
 echo "Current mode: $(cat "$HOME/.config/gpu-mode") -> $("$BIN/gpu-run" --which)"
