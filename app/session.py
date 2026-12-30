@@ -14,6 +14,7 @@ PARTS = {
     "legion_session": ([f"{LIB}/legion/legion-session"], True, True, f"{HOME}/.config/computer-manager/legion-session.conf"),
     "auto_close": (["python3", f"{LIB}/auto-close"], False, False, None),
 }
+ONLY_16IRX8H = ("keyboard_light",)            # that laptop's keyboard (ITE 048d:c988)
 OLD = {"lenovo_keys": ("graphical-session.target", "laptop-control-fn.service"), "keyboard_light": ("graphical-session.target", "laptop-control-light.service"),
        "legion_session": ("default.target", "legion-session.service"), "auto_close": ("graphical-session.target", "laptop-control-autoclose.service")}
 

@@ -14,11 +14,14 @@ SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=
 
 # Nothing in the session may scan the RTX's I2C buses: that wakes the card. (Other packages' rules open them.)
 SUBSYSTEM=="i2c-dev", KERNELS=="0000:01:00.0", TAG-="uaccess", MODE="0600"
+# The same where the card has another address (Legion 9i)
+SUBSYSTEM=="i2c-dev", KERNELS!="0000:01:00.0", KERNELS=="0000:*", ATTRS{vendor}=="0x10de", TAG-="uaccess", MODE="0600"
 
 # Camera switched off: block it again as soon as it appears (at boot, or after the switch on the side)
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="0e", TEST=="/var/lib/webcam-switch/off", RUN+="/usr/lib/computer-manager/legion/webcam udev-block %p"
 
 # RTX HDMI audio switched off: take it away at boot, so the RTX can power down
 ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:01:00.1", ATTR{vendor}=="0x10de", TEST=="/var/lib/computer-manager/rtx-audio-managed", TEST!="/etc/rtx-hdmi-audio", ATTR{remove}="1"
+ACTION=="add", SUBSYSTEM=="pci", KERNEL!="0000:01:00.1", ATTR{vendor}=="0x10de", ATTR{class}=="0x0403??", TEST=="/var/lib/computer-manager/rtx-audio-managed", TEST!="/etc/rtx-hdmi-audio", ATTR{remove}="1"
 
 LABEL="computer_manager_end"

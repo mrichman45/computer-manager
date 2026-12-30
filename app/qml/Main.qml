@@ -155,7 +155,7 @@ QQC2.ApplicationWindow {
     readonly property var pages: [
         { key: "home", label: "Home", icon: "go-home-symbolic", show: true, find: "" },
         { key: "performance", label: "Performance", icon: "speedometer", show: true, find: "power mode quiet balanced custom turbo fans full speed cooler boost graphics hybrid discrete rtx overdrive auto close cpu memory power limits" },
-        { key: "tuning", label: "Tuning", icon: "configure", show: isLegion && !!st.driver && st.driver.legion === true, find: "overclock fan curve power limit watts pl1 pl2 tau temperature limit gpu clocks core memory tgp dynamic boost" },
+        { key: "tuning", label: "Tuning", icon: "configure", show: isLegion && st.laptop.tuned !== false && !!st.driver && st.driver.legion === true, find: "overclock fan curve power limit watts pl1 pl2 tau temperature limit gpu clocks core memory tgp dynamic boost" },
         { key: "power", label: "Power", icon: "battery-full-symbolic", group: "Device", show: hasBattery || isLaptop || sw("charge_limit").available || sw("usb_charging").available, find: "battery calibration calibrate health cycles charge limit conservation rapid charging usb charging temperature" },
         { key: "display", label: "Display", icon: "computer-laptop-symbolic", show: true, find: "screen refresh rate hz adaptive vrr g-sync overdrive" },
         { key: "sound", label: "Sound and camera", icon: "audio-volume-high-symbolic", show: sw("camera").available || sw("rtx_audio").available || sw("speaker_tuning").available, find: "webcam hdmi speaker tuning" },
@@ -167,7 +167,7 @@ QQC2.ApplicationWindow {
         { key: "guide", label: "Guide", icon: "help-contents-symbolic", show: true, find: "checkup fix log github sync notes how to" },
         { key: "updates", label: "System update", icon: "view-refresh-symbolic", group: "System", show: true, find: "updates drivers history firmware bios computer manager laptop control version leftovers orphans cache" },
         { key: "diagnostics", label: "Diagnostics", icon: "view-statistics", show: true, find: "temperature monitor fans chart cpustat live clock speed cores throttle battery watch" },
-        { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available, find: "legion-system legion-session headset services speed cap fan boost battery saving steam" },
+        { key: "automation", label: "Automation", icon: "system-run-symbolic", show: sw("legion_power").available || sw("legion_session").available, find: "legion-system legion-session headset services speed cap fan boost battery saving steam" },
         { key: "details", label: "Device details", icon: "help-about-symbolic", show: true, find: "serial number bios model processor memory kernel version" }
     ]
     readonly property bool slim: width < 900 || folded

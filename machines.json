@@ -225,6 +225,35 @@
     },
     "steps": "steps/legion-i9"
   },
+  "legion-9i": {
+    "label": "Lenovo Legion 9i Gen 10",
+    "guide": "guides/legion-9i.md",
+    "cpu": [],
+    "product": [
+      "18iax10",
+      "83EY"
+    ],
+    "checks": [
+      "updates",
+      "nvidia",
+      "reboot",
+      "secure-boot",
+      "usb-automount",
+      "camera",
+      "er-save-manager",
+      "dns"
+    ],
+    "health": [
+      "nvidia",
+      "wifi",
+      "camera"
+    ],
+    "limits": {
+      "cpu": 100,
+      "gpu": 87
+    },
+    "steps": "steps/legion-9i"
+  },
   "msi-gf75": {
     "label": "MSI GF75 Thin",
     "guide": "guides/msi-gf75.md",

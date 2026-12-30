@@ -30,6 +30,7 @@ install: build
 	  app/legion/keyboard-light app/legion/macro-keys app/legion/gpu-tuning
 	install -Dm755 -t $(LIB)/legion app/legion/legion-session app/legion/pw-json \
 	  app/legion/gpu-run app/legion/game-gpu app/legion/steam-gpu app/legion/gpu-app
+	install -Dm644 app/legion/other-legion $(LIB)/legion/other-legion
 	install -Dm644 -t $(LIB)/legion/words app/legion/words/en_US.dic app/legion/words/en_US.aff app/legion/words/COPYING
 	install -Dm755 app/computer-manager-job $(LIB)/computer-manager-job
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/systemd/system data/legion/computer-manager-debounce.service data/legion/computer-manager-job@.service \

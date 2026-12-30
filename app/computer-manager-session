@@ -36,8 +36,9 @@ def take_over():
 
 
 class Agent:
-    def __init__(self, legion):
-        self.legion, self.running, self.wait, self.fails = legion, {}, {}, {}
+    def __init__(self, legion, tuned=None):
+        self.legion, self.tuned = legion, legion if tuned is None else tuned      # tuned: the 16IRX8H
+        self.running, self.wait, self.fails = {}, {}, {}
 
     def start(self, key):
         cmd, _, _, conf = session.PARTS[key]
@@ -73,7 +74,7 @@ class Agent:
     def step(self):
         settings, now = session.load(), time.monotonic()
         for key, (_, legion_only, always, conf) in session.PARTS.items():
-            want = settings[key] and (self.legion or not legion_only)
+            want = settings[key] and (self.legion or not legion_only) and (self.tuned or key not in session.ONLY_16IRX8H)
             have = self.running.get(key)
             if have and have[0].poll() is not None:
                 code, ran = have[0].returncode, now - have[2]
@@ -98,7 +99,7 @@ def main():
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, end)
     take_over()
-    agent, reminder = Agent(Laptop().is_legion()), calibration.Reminder(log)
+    agent, reminder = Agent(Laptop().is_legion(), Laptop().is_16irx8h()), calibration.Reminder(log)
     try:
         while True:
             agent.step()

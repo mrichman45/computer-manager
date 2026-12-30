@@ -78,6 +78,7 @@ NAMES = {"power_limits": "Lenovo's power limits", "fan_full": "Fans at full spee
          "keyboard_light": "Keyboard lighting", "fn_left": "Fn key on the left", "speaker_tuning": "Speaker tuning",
          "auto_close": "Auto close"}
 TUNING = f"{os.environ.get('COMPUTER_MANAGER_HOME', os.path.expanduser('~'))}/.local/bin/msi-speaker-tuning"    # Checkup's step speaker-tuning
+ONLY_16IRX8H = "this is only for the Legion Pro 7 16IRX8H so far"
 OLD_FN, OLD_SESSION = "legion-fn.service", "legion-session.service"        # Checkup's own copies
 SESSION_KEYS = ("lenovo_keys", "legion_session", "keyboard_light")           # they run in your session (session.py)
 ANYWHERE = ("auto_close",)                                                   # that one not only on a Legion
@@ -153,10 +154,16 @@ def user_systemctl(*args):
         return str(e)
 
 
+def tuned(st):
+    """Is this the Legion Pro 7 16IRX8H, which some things were made for? (A service from before 1.2.13 doesn't say.)"""
+    laptop = st.get("laptop", {})
+    return bool(laptop.get("tuned", laptop.get("legion")))
+
+
 def session_switch(st, key):
     """These run in your own session, so this command looks after them, not the root service."""
     import session
-    legion = key in ANYWHERE or bool(st.get("laptop", {}).get("legion"))
+    legion = key in ANYWHERE or (tuned(st) if key in session.ONLY_16IRX8H else bool(st.get("laptop", {}).get("legion")))
     return {"available": legion, "on": session.load()[key] if legion else None}
 
 
@@ -176,7 +183,7 @@ def status():
         st["switches"].update({k: session_switch(st, k) for k in (*SESSION_KEYS, *ANYWHERE)})
         import info
         st["cpu"], st["memory"], st["drives"], st["battery_details"] = info.cpu(), info.memory(), info.drives(), info.battery()
-        if st["laptop"].get("legion"):
+        if tuned(st):
             import lighting
             st["light"] = lighting.overview()
         st["switches"]["speaker_tuning"] = speaker_tuning(st)
@@ -206,6 +213,8 @@ def set_session_switch(key, on):
         return st
     if key not in ANYWHERE and not st["laptop"]["legion"]:
         return {"ok": False, "error": "this only works on a Legion"}
+    if not session_switch(st, key)["available"]:
+        return {"ok": False, "error": ONLY_16IRX8H}
     problem = set_part(key, on)
     return {"ok": not problem, "error": problem} if problem else {"ok": True}
 
@@ -345,6 +354,8 @@ def light(a, as_json):
     try:
         if not hw.Laptop().is_legion():
             raise ValueError("this only works on a Legion")
+        if not hw.Laptop().is_16irx8h():
+            raise ValueError(ONLY_16IRX8H)
         if not a:
             o = lighting.overview()
             if as_json:
@@ -400,7 +411,7 @@ def macro(a, as_json):
         st = ask({"cmd": "status"})
         m = st.get("macros")
         if not m:
-            raise ValueError(st.get("error") or "this only works on a Legion")
+            raise ValueError(st.get("error") or (ONLY_16IRX8H if st.get("laptop", {}).get("legion") else "this only works on a Legion"))
         new = {"when": m["when"], "keys": dict(m["keys"])}
         if a and a[0] in ("off", "always", "game") and len(a) == 1:
             new["when"] = a[0]
@@ -516,7 +527,8 @@ def automate(a, as_json):
     """The settings of the Legion's scripts"""
     import automation
     def work():
-        if not status().get("laptop", {}).get("legion"):
+        st = ask({"cmd": "status"})
+        if not st.get("laptop", {}).get("legion"):
             raise ValueError("this only works on a Legion")
         if len(a) == 2:
             name, word = a
@@ -532,7 +544,7 @@ def automate(a, as_json):
                     raise ValueError(r.get("error", "no reason given"))
         elif a:
             raise ValueError("see computerctl --help")
-        return {"settings": automation.shown()}
+        return {"settings": [x for x in automation.shown() if x["group"] == "session" or tuned(st)]}
     return answer(as_json, work, lambda r: "\n".join(
         f"{x['name']:<15}{('on' if x['value'] else 'off') if x['kind'] == automation.YES else str(x['value']) + ' ' + x['kind']:<9}{x['label']}" for x in r["settings"]))
 
@@ -606,6 +618,9 @@ def transfer():
     if not st["laptop"]["legion"]:
         print("Nothing to do: these only apply to a Legion.")
         return 0
+    if not tuned(st):
+        print("Nothing to do: only the Legion Pro 7 16IRX8H ever had separate copies of these.")
+        return 0
     had_fn = os.path.exists(f"{USER_UNITS}/{OLD_FN}")
     fn_on = os.path.lexists(f"{USER_UNITS}/graphical-session.target.wants/{OLD_FN}")
     first = not os.path.exists(os.environ.get("COMPUTER_MANAGER_STATE", "/var/lib/computer-manager") + "/legion-transferred")
@@ -661,7 +676,7 @@ def show(st):
     print(f"{'Power mode':<24}{st['mode'] or '?'}")
     for k, name in NAMES.items():
         v = sw.get(k) or {"available": False, "on": None}
-        if not v["available"] and (k in ("power_limits", "fn_left", "speaker_tuning", *SESSION_KEYS) or not st["laptop"]["legion"]):
+        if not v["available"] and (k in ("power_limits", "fn_left", "speaker_tuning", *SESSION_KEYS) or k == "legion_power" and not tuned(st) or not st["laptop"]["legion"]):
             continue                                # a Legion lists what its driver is missing; others what they have
         print(f"{name:<24}" + ("not offered by the driver" if not v["available"] else
                                "?" + (f" ({v['error']})" if v.get("error") else "") if v["on"] is None else

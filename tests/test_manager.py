@@ -146,6 +146,7 @@ class AnyComputer(unittest.TestCase):
         try:
             self.assertEqual(who("Intel(R) Core(TM) i9-13900HX", sys_vendor="LENOVO", product_name="82WQ", product_version="Legion Pro 7 16IRX8H"), ("legion-i9", ""))
             self.assertEqual(who("Intel(R) Core(TM) i9-14900HX", sys_vendor="ASUSTeK COMPUTER INC.", product_name="ROG Strix"), ("unknown", "legion-i9"))
+            self.assertEqual(who("Intel(R) Core(TM) Ultra 9 275HX", sys_vendor="LENOVO", product_name="83EY", product_version="Legion 9 18IAX10"), ("legion-9i", ""))
             self.assertEqual(who("AMD Ryzen 7", sys_vendor="LENOVO", product_name="82JQ", product_version="Legion 5 15ACH6H"), ("unknown", ""))
             self.assertEqual(who("13th Gen Intel(R) Core(TM) i7-13620H", sys_vendor="LENOVO", product_name="83HD", product_version="Lenovo V14 G5 IRL"), ("lenovo-i7", ""))
             self.assertEqual(who("Intel(R) Core(TM) i7-10750H", sys_vendor="Micro-Star International Co., Ltd.", product_name="GF75 Thin 10SCXR"), ("msi-gf75", ""))
@@ -1122,7 +1123,7 @@ class Msi(LegionBase):
 
     def test_status(self):
         st = cli.status()
-        self.assertEqual(st["laptop"], dict(name="MSI GF75 Thin 10SCXR", type="MS-17F4", bios="", legion=False, kind="laptop"))
+        self.assertEqual(st["laptop"], dict(name="MSI GF75 Thin 10SCXR", type="MS-17F4", bios="", legion=False, kind="laptop", tuned=False))
         self.assertEqual((st["msi"], st["driver"], st["mode"], st["modes"]), (True, dict(legion=False, ideapad=False, msi=True), None,
                                                                               ["quiet", "balanced", "performance", "turbo"]))
         self.assertEqual({k for k, v in st["switches"].items() if v["available"]} - {"auto_close"}, {"charge_limit", "camera", "fan_full", "fn_left"})
@@ -2038,6 +2039,130 @@ class PowerLimits(Base):
             self.assertFalse(s.status()["switches"]["power_limits"]["available"])
             self.assertFalse(s.answer(json.dumps({"cmd": "set", "key": "power_limits", "value": True}))["ok"])
         self.assertEqual(self.limits_now(), (18, 40, 3))
+
+
+class Legion9i(LegionBase):
+    """The Legion 9i 18IAX10 (83EY): a Legion, but none of what was measured on the 16IRX8H. The RTX is on bus 2 and the sound chip on
+    bus 80, as in its smaller sibling. The driver files are the 16IRX8H's, so this shows what would happen if they were all there."""
+    PACTL = """#!/bin/sh
+echo "$*" >> LOG
+case "$*" in
+  "list short cards") cat CARDS ;;
+  "list short sinks") cat SINKS ;;
+  "list short sources") cat SOURCES ;;
+esac"""
+
+    def setUp(self):
+        super().setUp()
+        put(f"{SYS}/class/dmi/id/product_version", "Legion 9 18IAX10"); put(f"{SYS}/class/dmi/id/product_name", "83EY")
+        shutil.rmtree(GPU)
+        put(f"{SYS}/bus/pci/devices/0000:01:00.0/vendor", "0x144d"); put(f"{SYS}/bus/pci/devices/0000:01:00.0/class", "0x010802")    # an SSD
+        for n, v in {"vendor": "0x10de", "class": "0x030000", "power/runtime_status": "active"}.items():
+            put(f"{SYS}/bus/pci/devices/0000:02:00.0/{n}", v)
+        put(f"{SYS}/bus/pci/devices/0000:02:00.1/vendor", "0x10de"); put(f"{SYS}/bus/pci/devices/0000:02:00.1/class", "0x040300")
+        self.writes = []
+        hw.wr = daemon.wr = lambda p, v: (self.writes.append(os.path.relpath(p, SYS)), firmware(p, v))
+        self.s = daemon.Service()
+
+    def test_status(self):
+        st = cli.status()
+        self.assertEqual((st["laptop"]["name"], st["laptop"]["legion"], st["laptop"]["tuned"]), ("Legion 9 18IAX10", True, False))
+        self.assertEqual(st["modes"], ["quiet", "balanced", "performance"])
+        self.assertEqual((st["rtx"], st["sensors"]["cpu_temp"], st["sensors"]["gpu_temp"], len(st["sensors"]["fans"])), ("active", 51, 44, 2))
+        sw = st["switches"]
+        for k in ("legion_power", "keyboard_light", "fan_full"):
+            self.assertFalse(sw[k]["available"], k)
+        for k in ("legion_session", "lenovo_keys", "camera", "rtx_audio", "keyboard_filter", "charge_limit"):
+            self.assertTrue(sw[k]["available"], k)
+        self.assertIsNone(st["macros"]); self.assertFalse(st["graphics"]["available"]); self.assertNotIn("light", st)
+        self.assertEqual(self.s.answer(b'{"cmd": "tuning"}'), {"ok": True, "available": False})
+        out = self.run_cli("status")[1]
+        self.assertIn("Legion 9 18IAX10", out); self.assertNotIn("Power automation", out)
+
+    def test_the_other_ones_things_are_refused(self):
+        for key, value in (("mode", "custom"), ("graphics", "discrete"), ("fan_full", True), ("legion_power", True), ("macros", macros.EMPTY), ("tuning", {"on": True})):
+            self.assertFalse(self.set(key, value)["ok"], key)
+        self.assertFalse(self.s.answer(json.dumps({"cmd": "automation", "name": "RED_PL1", "value": 125}))["ok"])
+        for words in (("set", "keyboard_light", "on"), ("light",), ("macro", "always"), ("automation", "RED_PL1", "125")):
+            rc, out = self.run_cli(*words)
+            self.assertEqual(rc, 1, words); self.assertIn("only for the Legion Pro 7 16IRX8H", out, words)
+        self.assertIn("Nothing to do", self.run_cli("transfer")[1])
+        self.assertEqual({x["group"] for x in json.loads(self.run_cli("automation", "--json")[1])["settings"]}, {"session"})
+        self.assertEqual(self.writes, [])
+
+    def test_only_the_mode_is_written(self):
+        self.assertFalse(self.s.power.available() or self.s.power.on() or self.s.tuner.busy())
+        for mode in ("performance", "quiet", "balanced"):
+            self.ok("mode", mode)
+        self.assertEqual({os.path.basename(w) for w in self.writes}, {"powermode"})
+        put(f"{SYS}/class/power_supply/ACAD/online", 0)
+        self.assertIn("charger", self.set("mode", "performance")["error"])
+
+    def test_session_without_the_lights(self):
+        old, wait = dict(session.PARTS), ["sleep", "60"]
+        session.PARTS.update(legion_session=(wait, True, True, None), keyboard_light=(wait, True, False, None), lenovo_keys=(wait, True, False, None))
+        try:
+            for k in ("legion_session", "keyboard_light", "lenovo_keys"):            # as in a settings file brought from the 16IRX8H
+                session.set_part(k, True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                for tuned, want in ((False, ["legion_session", "lenovo_keys"]), (True, ["keyboard_light", "legion_session", "lenovo_keys"])):
+                    a = agent.Agent(True, tuned); a.step()
+                    self.assertEqual(sorted(a.running), want); a.stop(*list(a.running))
+        finally:
+            session.PARTS.update(old)
+
+    def names(self, model, conf="", **files):
+        """The names legion-session ends up with, and what it asked PipeWire"""
+        t = f"{TMP}/names"
+        tool = self.PACTL.replace("LOG", f"{t}/log")
+        for n in ("cards", "sinks", "sources"):
+            put(f"{t}/{n}", files.get(n, "")); tool = tool.replace(n.upper(), f"{t}/{n}")
+        put(f"{t}/dmi", model); put(f"{t}/log", ""); put(f"{t}/bin/pactl", tool); os.chmod(f"{t}/bin/pactl", 0o755)
+        put(f"{t}/home/.config/computer-manager/legion-session.conf", conf)
+        os.makedirs(f"{t}/lib", exist_ok=True); shutil.copy(f"{APP}/legion/other-legion", f"{t}/lib")
+        put(f"{t}/lib/head", get(f"{APP}/legion/legion-session").split("\nSTATE=")[0] + '\nprintf "%s\\n" "$PCI" "$CARD" "$SPEAKERS" "$BUILTIN_MIC" "$HDMI_KEY"')
+        r = subprocess.run(["bash", f"{t}/lib/head"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, HOME=f"{t}/home", XDG_STATE_HOME=f"{t}/state", COMPUTER_MANAGER_DMI=f"{t}/dmi", COMPUTER_MANAGER_SYS=SYS,
+                                    COMPUTER_MANAGER_TRIES="1", PATH=f"{t}/bin:{os.environ['PATH']}"))
+        self.assertEqual(r.stderr, "")
+        return r.stdout.split(), get(f"{t}/log")
+
+    def test_sound_names(self):
+        shutil.rmtree(f"{TMP}/names", ignore_errors=True)
+        me, chip, nv = "Legion 9 18IAX10", "pci-0000_80_1f.3", "pci-0000_02_00.1"
+        cards = f"50\talsa_card.{nv}\talsa\n51\talsa_card.{chip}\talsa"
+        got, _ = self.names(me, cards=cards, sinks=f"1\talsa_output.{nv}.hdmi-stereo\tx\n2\talsa_output.{chip}.analog-stereo\tx",
+                            sources=f"3\talsa_output.{chip}.analog-stereo.monitor\tx\n4\talsa_input.{chip}.analog-stereo\tx")
+        plain = [chip, f"alsa_card.{chip}", f"alsa_output.{chip}.analog-stereo", f"alsa_input.{chip}.analog-stereo", nv]
+        self.assertEqual(got, plain)
+        sof = chip + "-platform-skl_hda_dsp_generic"                                              # with the other driver the names are different
+        sinks = [f"1\talsa_output.{sof}.HiFi__HDMI1__sink\tx", f"2\talsa_output.{sof}.HiFi__Headphones__sink\tx", f"3\talsa_output.{sof}.HiFi__Speaker__sink\tx"]
+        rest = dict(cards=f"51\talsa_card.{sof}\talsa", sources=f"4\talsa_input.{sof}.HiFi__Mic2__source\tx\n5\talsa_input.{sof}.HiFi__Mic1__source\tx")
+        want = [f"alsa_output.{sof}.HiFi__Speaker__sink", f"alsa_input.{sof}.HiFi__Mic1__source"]
+        self.assertEqual(self.names(me, sinks="\n".join(sinks), **rest)[0][2:4], want)
+        self.assertEqual(self.names(me, sinks="\n".join(sinks[:2]), **rest)[0][2:4], want)        # headphones in at login: as last time
+        self.assertEqual(self.names(me, conf='SPEAKERS="mine"', cards=cards)[0][2], "mine")       # your own settings win
+
+    def test_sound_names_on_the_16irx8h(self):
+        chip = "pci-0000_00_1f.3"
+        got, asked = self.names("Legion Pro 7 16IRX8H", cards="51\talsa_card.pci-0000_80_1f.3\talsa")
+        self.assertEqual(got, [chip, f"alsa_card.{chip}", f"alsa_output.{chip}.analog-stereo", f"alsa_input.{chip}.analog-stereo", "pci-0000_01_00.1"])
+        self.assertEqual(asked, "")                                                                # nothing is looked up there
+
+    def test_rtx_audio_finds_the_card(self):
+        tool = get(f"{APP}/legion/rtx-hdmi-audio").replace("/sys/", f"{SYS}/").replace("/etc/rtx-hdmi-audio", f"{TMP}/root/flag")
+        put(f"{TMP}/rtx-tool", tool); os.chmod(f"{TMP}/rtx-tool", 0o755)
+        for n in (1, 2):
+            put(f"{SYS}/bus/pci/devices/0000:0{n}:00.1/remove", "")
+        self.assertEqual(subprocess.run([f"{TMP}/rtx-tool", "off"], capture_output=True).returncode, 0)
+        self.assertEqual([get(f"{SYS}/bus/pci/devices/0000:0{n}:00.1/remove") for n in (1, 2)], ["", "1"])
+
+    def test_which_legion(self):
+        for version, kind, legion, tuned in (("Legion Pro 7 16IRX8H", "82WQ", True, True), ("Legion Pro 7 16IRX8H", "", True, True), ("Legion Pro 7", "82WQ", True, True),
+                                             ("Legion 9 18IAX10", "83EY", True, False), ("Legion Pro 7 16IAX10H", "83F5", True, False), ("Lenovo V14 G5 IRL", "83HD", False, False)):
+            put(f"{SYS}/class/dmi/id/product_version", version); put(f"{SYS}/class/dmi/id/product_name", kind)
+            m = hw.Laptop().model()
+            self.assertEqual((m["legion"], m["tuned"]), (legion, tuned), version)
 
 
 class KdePowerProfile(Base):

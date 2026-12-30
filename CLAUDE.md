@@ -135,6 +135,12 @@ below were written before that: the app, paths, units and commands in them have 
   other laptops' (25%, 400 ms), also in msi-session's own copy. Open there: all sound stopped during a Discord call (2026-12-28 about 00:17, WirePlumber "failed to configure
   si-standard-link"); he runs without msi-session, the noise filter and the speaker tuning to find out which.
   2026-12-29: Discord's silence in the next call was only its own mute in the system's volume list; the cut-out is still unexplained.
+- 1.2.13: the Legion 9i 18IAX10 (83EY) is going to replace the 16IRX8H; both are supported. `hw.is_legion()` = any Legion, `hw.is_16irx8h()` (status `laptop.tuned`) = the
+  laptop everything was measured on. Only that one gets power.py, tuning.py, keyboard-light, macro keys, Custom, and the driver files in `hw.ONLY_16IRX8H`. Never loosen that for the
+  9i without readings from it: its driver (LenovoLegionLinux PR 417) has no fan curve, full-speed switch or limits, and register offsets that differ. `legion/other-legion` finds
+  its sound devices and RTX address (the sibling has them at `80:1f.3` and `02:00`); it's a file of its own so `transfer` still sees legion-session as unchanged code.
+  Profile `legion-9i`, steps copied from legion-i9 where they don't depend on the hardware. No NTFS steps: `steps.values()` would take Windows' second SSD for the games drive.
+  Nothing has run on the real 9i yet: speaker amplifier, keyboard controller, PCI addresses, charge limit, Fn keys and sleep are all unknown.
 - `app/computer-manager-job`: changes outside computerctld's sandbox (/etc, /usr/local), run as `computer-manager-job@JOB`.
 - `app/qml/Main.qml` (app), `plasmoid/` (widget), `data/`, `PKGBUILD`, `Makefile`.
 

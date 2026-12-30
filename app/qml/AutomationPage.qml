@@ -50,11 +50,13 @@ Sheet {
     }
     QQC2.Label { visible: page.problem !== ""; text: "Not changed: " + page.problem; color: app.bad; wrapMode: Text.Wrap; Layout.fillWidth: true }
     Card {
+        visible: app.sw("legion_power").available        // only the 16IRX8H
         title: "Power modes"
         SwitchLine { key: "legion_power"; name: "Power automation"; about: "Sets the CPU's speed and power, the fans and the RTX for each power mode, on the charger and on battery." }
         Settings { group: "modes" }
     }
     Card {
+        visible: app.sw("legion_power").available
         title: "On battery"
         note: "Used while “Save power on battery” is on."
         Settings { group: "battery" }

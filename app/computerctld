@@ -220,10 +220,13 @@ class Service:
             with open(LIMITS_OFF, "w"):
                 pass
 
+    def not_this_one(self):
+        return "this is only for the Legion Pro 7 16IRX8H so far" if self.hw.is_legion() else "this only works on a Legion"
+
     # ---------- macro keys (legion/macro-keys plays them) ----------
 
     def macros(self):
-        if not self.hw.is_legion():
+        if not self.hw.is_16irx8h():                     # they need that laptop's keyboard
             return None
         try:
             return dict(macros.check(load(MACROS)), running=self.hw.unit_runs(MACRO_UNIT))
@@ -231,8 +234,8 @@ class Service:
             return dict(macros.EMPTY, running=False)
 
     def set_macros(self, value):
-        if not self.hw.is_legion():
-            raise Refused("this only works on a Legion")
+        if not self.hw.is_16irx8h():
+            raise Refused(self.not_this_one())
         try:
             value = macros.check(value)
         except ValueError as e:
@@ -246,8 +249,8 @@ class Service:
     # ---------- what the Legion does by itself (power.py) ----------
 
     def set_automation(self, name, value):
-        if not self.hw.is_legion():
-            raise Refused("this only works on a Legion")
+        if not self.hw.is_16irx8h():
+            raise Refused(self.not_this_one())
         if automation.entry(name)[0] == "session":                  # those belong to the user
             raise Refused("there's no such setting")
         try:
@@ -260,7 +263,7 @@ class Service:
 
     def set_power(self, on):
         if not self.power.available():
-            raise Refused("this only works on a Legion" if not self.hw.is_legion() else "Checkup's own legion-system is still installed: computerctl transfer")
+            raise Refused(self.not_this_one() if not self.hw.is_16irx8h() else "Checkup's own legion-system is still installed: computerctl transfer")
         self.power.set_on(on)
 
     def ready(self):

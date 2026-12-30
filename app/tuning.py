@@ -166,7 +166,7 @@ class Tuner:
             return None
 
     def usable(self):
-        return self.hw.is_legion() and bool(self.hw.legion())
+        return self.hw.is_16irx8h() and bool(self.hw.legion())
 
     def awake_now(self):
         return self.hw.rtx() == "active"

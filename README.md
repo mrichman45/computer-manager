@@ -32,6 +32,7 @@ Widgets, Computer Manager. Keep the clone where it is: the app updates itself fr
 | Computer | Profile | Guide |
 |---|---|---|
 | Lenovo Legion Pro 7 16IRX8H | `legion-i9` | [guides/legion-i9.md](guides/legion-i9.md) |
+| Lenovo Legion 9i Gen 10, 18IAX10 (83EY) | `legion-9i` | [guides/legion-9i.md](guides/legion-9i.md) |
 | Lenovo V14 G5 IRL (83HD) | `lenovo-i7` | [guides/lenovo-i7.md](guides/lenovo-i7.md) |
 | MSI GF75 Thin 10SCXR | `msi-gf75` | [guides/msi-gf75.md](guides/msi-gf75.md) |
 | HP Laptop 17-cn0xxx | `hp-17` | [guides/hp-17.md](guides/hp-17.md) |
@@ -118,7 +119,9 @@ whatever the laptop has.
 
 ## Legion extras
 
-These only work on a Legion; other laptops never show or run them.
+These only work on a Legion; other laptops never show or run them. Keyboard lighting, power automation, Tuning, macro keys, fans at full speed,
+the graphics switch and Custom mode were worked out on the **Legion Pro 7 16IRX8H** and only run there. Another Legion, such as the Legion 9i 18IAX10, gets
+the rest, and session automation looks up the names of its sound devices.
 
 | Setting | What runs |
 |---|---|

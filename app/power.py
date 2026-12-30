@@ -69,7 +69,7 @@ class Power:
     # ---------- switch and settings ----------
 
     def available(self):
-        return self.hw.is_legion() and not os.path.exists(OLD_UNIT)
+        return self.hw.is_16irx8h() and not os.path.exists(OLD_UNIT)
 
     def on(self):
         return self.available() and not os.path.exists(OFF)

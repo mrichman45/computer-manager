@@ -31,6 +31,8 @@ UPDATE_DAYS=7
 HEAL_CONFIGS=yes                                     # no = never write audio configs back
 STEAM_WATCH=yes                                      # no = never restart Steam when the charger changes
 MENU_WATCH=yes                                       # no = don't re-run gpu-app --auto when the app menu changes
+# The names above are the 16IRX8H's; other-legion looks up another Legion's. (moves.py skips lines with _DMI.)
+grep -qi 16irx8h "${COMPUTER_MANAGER_DMI:-/sys/class/dmi/id/product_version}" 2>/dev/null || . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/other-legion"
 # Your own values go here, not above: an update replaces this script
 [[ -r $HOME/.config/computer-manager/legion-session.conf ]] && . "$HOME/.config/computer-manager/legion-session.conf"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/legion-session"
@@ -495,6 +497,7 @@ ensure_configs() {
     heal "$PWC/98-dock-mic.conf" dock_conf && fixed=1
   fi
   heal "$WPC/51-usb-headset-analog-mic.conf" usb_rule && fixed=1
+  [[ -n $OTHER_DMI ]] && grep -qsF "$OLD_MIC" "$PWC/99-noise-cancel.conf" && sed -i "s|$OLD_MIC|$BUILTIN_MIC|" "$PWC/99-noise-cancel.conf" && fixed=1
   (( fixed )) || return 0
   notify "Legion audio" audio-card "Audio settings restored" \
     "A missing audio config was put back and audio restarted. Quit and reopen Discord."

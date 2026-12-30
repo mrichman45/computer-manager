@@ -133,6 +133,11 @@ V14["switches"]["auto_close"] = {"available": True, "on": False}
 V14["switches"]["power_limits"] = {"available": True, "on": True, "watts": 18, "range": [16, 18], "problem": ""}
 V14_PROBLEM = dict(V14, mode="performance", switches=dict(V14["switches"], power_limits={"available": True, "on": False, "watts": 18, "range": None, "problem": "not a data vault"}))
 off = {k: {"available": False, "on": None} for k in STATUS["switches"]}
+# another Legion than the 16IRX8H: no power automation, Tuning, lights or macros
+NINE = dict(STATUS, laptop={"name": "Legion 9 18IAX10", "type": "83EY", "bios": "RZCN32WW", "legion": True, "tuned": False, "kind": "laptop"}, modes=["quiet", "balanced", "performance"],
+            graphics={"available": False, "mode": None, "pending": None}, macros=None,
+            switches=dict(STATUS["switches"], **{k: {"available": False, "on": None} for k in ("legion_power", "keyboard_light")}, fan_full={"available": False, "on": None, "returns_to": None}))
+del NINE["light"]
 MSI = dict(V14, laptop={"name": "MSI GF75 Thin 10SCXR", "type": "MS-17F4", "bios": "E17F4IMS.10F", "legion": False}, msi=True, rtx="suspended", mode="turbo",
            driver={"legion": False, "ideapad": False, "msi": True}, modes=["quiet", "balanced", "performance", "turbo"],
            kbd_backlight={"available": True, "level": 2, "max": 3},
@@ -420,7 +425,7 @@ def run(path, status, pages, prefix):
 
 ALL = ["home", "performance", "tuning", "power", "display", "sound", "input", "light", "macro", "setup", "test", "guide", "updates", "diagnostics", "automation", "details"]
 PAGES = {"app": ALL, "app-busy": ["home", "performance"], "app-v14": ["home", "performance", "power", "input"], "app-v14-problem": ["performance"],
-         "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"], "app-battery": ["performance", "power"], "app-desktop": ["home", "performance", "input", "display"], "app-down": ["setup", "home"]}
+         "app-msi": ["home", "performance", "power", "sound", "input", "light"], "app-msi-no-driver": ["home"], "app-battery": ["performance", "power"], "app-9i": ["home", "performance", "automation", "power", "input"], "app-desktop": ["home", "performance", "input", "display"], "app-down": ["setup", "home"]}
 READS = ("engine", "status", "info", "screen", "updates", "leftovers", "autoclose", "tuning --json", "automation --json", "self --json")       # commands that only look
 
 
@@ -430,7 +435,7 @@ if __name__ == "__main__":
         QIcon.setThemeSearchPaths([os.environ["ICONS"]]); QIcon.setThemeName("breeze")
     failed = False
     main, widget = os.path.join(ROOT, "app", "qml", "Main.qml"), os.path.join(ROOT, "plasmoid", "contents", "ui", "main.qml")
-    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, BATTERY, "app-battery"), (widget, BATTERY, "widget-battery"), (main, DESKTOP, "app-desktop"), (main, V14_PROBLEM, "app-v14-problem"), (main, MSI, "app-msi"), (main, MSI_NO_DRIVER, "app-msi-no-driver"), (widget, MSI, "widget-msi"),
+    for path, status, name in ((main, STATUS, "app"), (main, BUSY, "app-busy"), (main, DOWN, "app-down"), (main, V14, "app-v14"), (main, BATTERY, "app-battery"), (widget, BATTERY, "widget-battery"), (main, DESKTOP, "app-desktop"), (main, V14_PROBLEM, "app-v14-problem"), (main, NINE, "app-9i"), (main, MSI, "app-msi"), (main, MSI_NO_DRIVER, "app-msi-no-driver"), (widget, MSI, "widget-msi"),
                                (widget, STATUS, "widget"), (widget, BUSY, "widget-busy"), (widget, DOWN, "widget-down")):
         w, h = run(path, status, PAGES[name] if name in PAGES else [""], name)
         changed = [c for c in h.commands if c.startswith("computerctl") and not any(c.startswith(f"computerctl {r}") for r in READS)]

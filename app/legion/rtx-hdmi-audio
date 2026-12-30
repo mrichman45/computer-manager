@@ -4,7 +4,12 @@
 # Part of Computer Manager (Legion). Its udev rule removes the device at boot unless $FLAG exists.
 FLAG=/etc/rtx-hdmi-audio
 GPU=/sys/bus/pci/devices/0000:01:00.0
-AUD=/sys/bus/pci/devices/0000:01:00.1
+# That's where the 16IRX8H has it; another Legion's card can be somewhere else
+for d in /sys/bus/pci/devices/*; do
+  [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+  case "$(cat "$d/class" 2>/dev/null)" in 0x03*) GPU=$d; break ;; esac
+done
+AUD=${GPU%.*}.1
 case "${1:-status}" in
   on)
     touch "$FLAG"

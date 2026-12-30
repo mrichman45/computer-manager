@@ -15,6 +15,8 @@ MODE_NUM = {v: k for k, v in MODES.items()}
 PPCTL = "/usr/bin/powerprofilesctl"          # power-profiles-daemon, what KDE's power slider uses
 PPD = {"quiet": "power-saver", "balanced": "balanced", "performance": "performance", "turbo": "performance"}
 SETTABLE_MODES = ("quiet", "balanced", "performance", "custom")
+# Driver files whose values were only worked out on the Legion Pro 7 16IRX8H. On another Legion they count as missing.
+ONLY_16IRX8H = ("fan_fullspeed", "fan_unlock", "gsync")
 PROFILES = {"low-power": "quiet", "quiet": "quiet", "balanced": "balanced", "balanced-performance": "performance",
             "performance": "performance", "custom": "custom", "max-power": "extreme"}
 
@@ -154,6 +156,8 @@ class Laptop:
         return next(iter(sorted(glob.glob(f"{SYS}/class/power_supply/BAT*/charge_control_end_threshold"))), None) if self.msi() else None
 
     def file(self, driver, name):
+        if driver == "legion" and name in ONLY_16IRX8H and self.is_legion() and not self.is_16irx8h():
+            return None
         d = self.legion() if driver == "legion" else self.ideapad()
         p = f"{d}/{name}" if d else None
         return p if p and os.path.exists(p) else None
@@ -289,7 +293,8 @@ class Laptop:
             offered = (rd_safe(f"{self.msi()}/available_shift_modes") or "").split()
             return [name for m, name in SHIFT_MODES.items() if m in offered]
         if self.file("legion", "powermode"):
-            return list(SETTABLE_MODES)
+            # Custom without limits of its own (tuning.py) is up to the firmware, and nobody has tried that on another Legion
+            return [m for m in SETTABLE_MODES if m != "custom" or self.is_16irx8h() or not self.is_legion()]
         offered = (rd_safe(f"{SYS}/firmware/acpi/platform_profile_choices") or "").split()
         # the kernel never accepts "custom" through this file
         return [m for m in SETTABLE_MODES if m != "custom" and any(PROFILES.get(c) == m for c in offered)]
@@ -318,8 +323,8 @@ class Laptop:
 
     def sync_kde(self, mode):
         """Tell power-profiles-daemon the same mode, for KDE's slider and the processor's own power preference. It
-        doesn't follow the file by itself. On a Legion, power.py does this (it also looks at the charger)."""
-        if self.is_legion() or mode not in PPD or not os.path.exists(PPCTL):
+        doesn't follow the file by itself. On the 16IRX8H, power.py does this (it also looks at the charger)."""
+        if self.is_16irx8h() or mode not in PPD or not os.path.exists(PPCTL):
             return
         try:
             r = subprocess.run([PPCTL, "set", PPD[mode]], capture_output=True, text=True, timeout=5)
@@ -513,7 +518,14 @@ class Laptop:
         return out
 
     def is_legion(self):
+        """Any Legion"""
         return "legion" in (rd_safe(f"{SYS}/class/dmi/id/product_version") or "").lower()
+
+    def is_16irx8h(self):
+        """The Legion Pro 7 16IRX8H (machine type 82WQ). Whatever was measured on that laptop is only for that laptop: the power
+        automation, Tuning, fans at full speed, the graphics mode, the keyboard's lighting and the macro keys."""
+        d = f"{SYS}/class/dmi/id"
+        return self.is_legion() and ("16irx8h" in rd_safe(f"{d}/product_version").lower() or (rd_safe(f"{d}/product_name") or "").upper().startswith("82WQ"))
 
     def battery(self):
         out = {"percent": None, "state": None, "charger": None, "watts": None, "health": None}
@@ -538,7 +550,7 @@ class Laptop:
         return "laptop" if batteries() or number(rd_safe(f"{SYS}/class/dmi/id/chassis_type")) in PORTABLE else "desktop"
 
     def model(self):
-        return dict(self.names(), kind=self.kind())
+        return dict(self.names(), kind=self.kind(), tuned=self.is_16irx8h())
 
     def names(self):
         d = f"{SYS}/class/dmi/id"
